@@ -17,6 +17,8 @@ crate-type = ["rlib", "cdylib"]
 [features]
 # Python bindings (pyo3). Builds the cdylib as a CPython extension.
 python = ["dep:pyo3", "peerbus/python"]
+# Async wrappers over tokio's blocking pool (`agentio::aio`).
+async = ["dep:tokio"]
 
 [profile.python]
 inherits = "dev"
@@ -28,7 +30,7 @@ datapod = { git = "https://github.com/robolibs/datapod", tag = "0.6.2" }
 serde = { version = "1.0", features = ["derive"] }
 postcard = { version = "1.0", default-features = false, features = ["use-std"] }
 serde_json = "1"
-tokio = { version = "1", features = ["rt-multi-thread", "sync", "time", "macros"] }
+tokio = { version = "1", optional = true, features = ["rt-multi-thread", "sync", "time", "macros"] }
 thiserror = "2.0"
 tracing = "0.1"
 pyo3 = { version = "0.23", optional = true, features = ["abi3-py311", "extension-module"] }
@@ -85,3 +87,9 @@ path = "examples/rust/10_camera_publisher.rs"
 [[example]]
 name = "11_camera_subscriber"
 path = "examples/rust/11_camera_subscriber.rs"
+
+[[test]]
+name = "async_api"
+path = "tests/async_api.rs"
+required-features = ["async"]
+

@@ -191,8 +191,19 @@ impl Drop for AgentInner {
         for worker in &workers {
             let _ = worker.shutdown_tx.send(());
         }
-        if let Err(error) = self.shared.node.clone().close() {
-            tracing::warn!(%error, "agentio node close failed during shutdown");
+        // Close the node on its own thread, outside any async runtime.
+        let node = self.shared.node.clone();
+        let closed = std::thread::Builder::new()
+            .name("agentio-close".to_string())
+            .spawn(move || node.close())
+            .map(|closer| closer.join());
+        match closed {
+            Ok(Ok(Ok(()))) => {}
+            Ok(Ok(Err(error))) => {
+                tracing::warn!(%error, "agentio node close failed during shutdown")
+            }
+            Ok(Err(_)) => tracing::error!("agentio node close panicked during shutdown"),
+            Err(error) => tracing::warn!(%error, "agentio node close thread not started"),
         }
         for worker in workers {
             if worker.join_handle.join().is_err() {
