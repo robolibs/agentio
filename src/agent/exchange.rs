@@ -103,15 +103,20 @@ impl Agent {
 
     pub(crate) fn resolve_exchange(&self, topic: &str, wire: Wire) -> Result<TopicEntry> {
         let shared = self.shared();
+        let mut local_mismatch = None;
         if let Some(entry) = shared.directory.lookup_exchange(topic, wire.exchange) {
-            entry.validate_exchange(wire.exchange, wire.request, wire.response)?;
-            return Ok(entry);
+            match entry.validate_exchange(wire.exchange, wire.request, wire.response) {
+                Ok(()) => return Ok(entry),
+                Err(error) => local_mismatch = Some(error),
+            }
         }
         let targets = shared.targets();
         if targets.is_empty() {
-            return Err(Error::ResolutionFailed(format!(
-                "topic '{topic}' has no configured resolution target"
-            )));
+            return Err(local_mismatch.unwrap_or_else(|| {
+                Error::ResolutionFailed(format!(
+                    "topic '{topic}' has no configured resolution target"
+                ))
+            }));
         }
         let request = ResolveRequest::Query {
             topic: topic.to_string(),

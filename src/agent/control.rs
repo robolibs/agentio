@@ -473,7 +473,17 @@ fn query_directory(
                     // An unusable answer from one candidate must not end the query.
                     let accepted = entry
                         .validate_exchange(*exchange, *request_type_hash, *response_type_hash)
-                        .and_then(|()| shared.directory.register(entry.clone()));
+                        .and_then(|()| match shared.directory.register(entry.clone()) {
+                            Err(Error::OwnershipConflict { .. })
+                                if local_record_unusable(shared, request) =>
+                            {
+                                shared.health.conflict();
+                                entry
+                                    .verify(crate::directory::unix_time_ms())
+                                    .map(|()| true)
+                            }
+                            other => other,
+                        });
                     if let Err(error) = accepted {
                         tracing::debug!(
                             target_id = %pending[index].0,
@@ -512,6 +522,27 @@ fn query_directory(
     Err(Error::ResolutionFailed(format!(
         "topic '{topic}' could not be resolved within the agent composition"
     )))
+}
+
+/// Whether the local live record for a query's topic fails the query's wire types.
+fn local_record_unusable(shared: &Shared, request: &ResolveRequest) -> bool {
+    let ResolveRequest::Query {
+        topic,
+        exchange,
+        request_type_hash,
+        response_type_hash,
+    } = request
+    else {
+        return false;
+    };
+    shared
+        .directory
+        .lookup_exchange(topic, *exchange)
+        .is_some_and(|local| {
+            local
+                .validate_exchange(*exchange, *request_type_hash, *response_type_hash)
+                .is_err()
+        })
 }
 
 fn renew_hosted_records(shared: &Shared, network: &ControlNetwork) -> usize {

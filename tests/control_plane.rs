@@ -155,4 +155,44 @@ mod candidates {
             "query gave up after the bad candidate: {outcome:?}"
         );
     }
+
+    /// A wrong-typed record already in the local directory must not stop
+    /// the client from taking a correctly typed record from another seed.
+    #[test]
+    fn local_wrong_type_falls_through_to_seeds() {
+        let seed = |name: &str| {
+            Agent::builder()
+                .identity(IdentitySource::Random)
+                .name(name)
+                .directory(DirectoryMode::Replicated)
+                .allow_any_peer()
+                .build()
+                .unwrap()
+        };
+        let wrong = seed("wrong-local");
+        let right = seed("right-local");
+        let _wrong_publisher = wrong.publish::<ReadingA>(TOPIC).unwrap();
+        let client = Agent::builder()
+            .identity(IdentitySource::Random)
+            .name("client-local")
+            .directory(DirectoryMode::Replicated)
+            .allow_any_peer()
+            .bootstrap([wrong.endpoint_id(), right.endpoint_id()])
+            .control_timeout(Duration::from_secs(4))
+            .build()
+            .unwrap();
+        client.reconcile_now().unwrap();
+        let local = client
+            .directory()
+            .lookup(TOPIC)
+            .expect("wrong record learned");
+        assert_eq!(local.endpoint_id(), wrong.endpoint_id());
+        let _right_publisher = right.publish::<ReadingB>(TOPIC).unwrap();
+        let outcome = client.subscribe::<ReadingB>(TOPIC).map(|_| ());
+        assert!(
+            outcome.is_ok(),
+            "local mismatch ended resolution: {outcome:?}"
+        );
+        assert!(client.directory_health().conflicts >= 1);
+    }
 }
