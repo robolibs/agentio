@@ -25,7 +25,7 @@ pub mod rendezvous;
 
 pub use agent::{
     Agent, AgentBuilder, ClientOptions, DirectoryMode, Follow, HostOptions, HostedGuard, Pod,
-    Registered, TryIntoBootstrapPeer,
+    Registered, ServeQueries, ServeRequests, ServeUploads, Service, TryIntoBootstrapPeer, decode,
 };
 pub use authbox;
 pub use authbox::did;

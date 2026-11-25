@@ -140,6 +140,10 @@ pub enum Error {
     #[error("I/O error: {0}")]
     Io(#[from] std::io::Error),
 
+    /// Datapod value failed to decode from its wire parts.
+    #[error("datapod wire error: {0}")]
+    Wire(#[from] datapod::WireError),
+
     /// Postcard wire encoding or decoding failure.
     #[error("postcard serialization error: {0}")]
     Postcard(#[from] postcard::Error),
