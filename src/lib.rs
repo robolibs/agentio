@@ -10,6 +10,8 @@ pub mod agent;
 /// Async wrappers over the blocking API, behind the `async` feature.
 #[cfg(feature = "async")]
 pub mod aio;
+/// Record and replay topics through bag files.
+pub mod bag;
 /// Authenticated directory records, storage, health, and wire protocol.
 pub mod directory;
 /// Error and result types.
