@@ -6,6 +6,8 @@ mod control;
 pub mod core;
 /// Typed hosted handles and resolved clients for every exchange family.
 mod exchange;
+/// Client handles that follow a topic's owner across changes.
+mod follow;
 /// Directory topology and peer conversion types.
 pub mod mode;
 /// Client and host options: QoS, metadata, waiting.
@@ -18,6 +20,7 @@ mod resolver;
 pub use builder::AgentBuilder;
 pub use core::Agent;
 pub use exchange::Pod;
+pub use follow::Follow;
 pub use mode::{DirectoryMode, TryIntoBootstrapPeer};
 pub use options::{ClientOptions, HostOptions};
 pub use registered::{HostedGuard, Registered};
