@@ -19,4 +19,4 @@ pub use protocol::{
     MAX_CONTROL_MESSAGE_BYTES, MAX_DIRECTORY_BATCH, RESOLUTION_TOPIC, RESOLUTION_TYPE_HASH,
     ResolveRequest, ResolveResponse,
 };
-pub use store::Directory;
+pub use store::{Directory, DirectoryEvent, DirectoryWatch};

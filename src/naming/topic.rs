@@ -28,6 +28,21 @@ pub fn normalize_topic(topic: &str) -> Result<String> {
     Ok(path)
 }
 
+/// Prefix of topics agentio hosts for itself (presence records); agents cannot host under it.
+pub const RESERVED_PREFIX: &str = "/__agentio";
+
+/// Whether a normalized topic is `prefix` itself or lies under it on a segment boundary.
+pub fn topic_under(topic: &str, prefix: &str) -> bool {
+    prefix == "/"
+        || topic == prefix
+        || (topic.starts_with(prefix) && topic.as_bytes().get(prefix.len()) == Some(&b'/'))
+}
+
+/// Whether a normalized topic lies under [`RESERVED_PREFIX`].
+pub fn is_reserved(topic: &str) -> bool {
+    topic_under(topic, RESERVED_PREFIX)
+}
+
 /// Qualify a topic for a specific participant module.
 /// Relative topics (e.g. `scan`) become `/{participant}/{topic}`.
 /// Absolute topics (e.g. `/global/clock`) remain unchanged as `/global/clock`.

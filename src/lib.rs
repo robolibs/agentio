@@ -29,14 +29,18 @@ pub use agent::{
 pub use authbox;
 pub use authbox::did;
 pub use directory::{
-    Directory, DirectoryHealth, ExchangeKind, RESOLUTION_TOPIC, ResolveRequest, ResolveResponse,
-    TopicEntry, TopicRecordSpec, TopicWithdrawal,
+    Delivery, Directory, DirectoryEvent, DirectoryHealth, DirectoryWatch, ExchangeKind,
+    RESOLUTION_TOPIC, RecordQos, ResolveRequest, ResolveResponse, TopicEntry, TopicRecordSpec,
+    TopicWithdrawal,
 };
 pub use error::{Error, Result};
 pub use escape::ById;
 pub use identity::{
     IdentitySource, default_keys_dir, did_key, load_or_generate_key, resolve_identity, save_did_key,
 };
-pub use naming::{Machine, NameTable, normalize_topic, qualify_participant_topic};
+pub use naming::{
+    Machine, NameTable, RESERVED_PREFIX, is_reserved, normalize_topic, qualify_participant_topic,
+    topic_under,
+};
 pub use peerbus::{DatapodMsg, LocalConfig};
 pub use rendezvous::{LocalAgent, find_local, find_local_did, local_agents, rendezvous_dir};

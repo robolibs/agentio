@@ -6,7 +6,7 @@ use std::sync::{Arc, mpsc};
 
 use crate::directory::{ExchangeKind, ResolveRequest, TopicEntry};
 use crate::error::{Error, Result};
-use crate::naming::{normalize_topic, qualify_participant_topic};
+use crate::naming::{RESERVED_PREFIX, is_reserved, normalize_topic, qualify_participant_topic};
 
 use super::control::ControlCommand;
 use super::core::{Agent, HostedRecord};
@@ -82,6 +82,12 @@ impl Agent {
         open: impl FnOnce(&Node, &str) -> Result<H>,
     ) -> Result<Registered<H>> {
         let topic = normalize_topic(topic)?;
+        if is_reserved(&topic) {
+            return Err(Error::InvalidTopic {
+                topic,
+                reason: format!("topics under {RESERVED_PREFIX} are reserved for agentio"),
+            });
+        }
         let shared = self.shared();
         let _hosting = shared.hosting.lock().unwrap();
         let handle = open(&shared.node, &topic)?;

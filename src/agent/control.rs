@@ -14,6 +14,8 @@ use super::core::{AgentInner, HostedRecord, Shared};
 use super::mode::DirectoryMode;
 
 const CONTROL_QUEUE_CAPACITY: usize = 64;
+const PRUNE_INTERVAL: Duration = Duration::from_millis(250);
+const SHUTDOWN_BUDGET: Duration = Duration::from_millis(500);
 
 pub(crate) enum ControlCommand {
     Query {
@@ -207,7 +209,12 @@ fn announce_records(shared: &Shared, network: &ControlNetwork, entries: &[TopicE
     health.set_pending_announcements(0);
 }
 
-fn send_withdrawals(shared: &Shared, network: &ControlNetwork, entries: Vec<TopicWithdrawal>) {
+fn send_withdrawals(
+    shared: &Shared,
+    network: &ControlNetwork,
+    entries: Vec<TopicWithdrawal>,
+    budget: Duration,
+) {
     let request = ResolveRequest::Withdraw { entries };
     let mut pending = Vec::new();
     for target_id in shared.targets() {
@@ -219,7 +226,7 @@ fn send_withdrawals(shared: &Shared, network: &ControlNetwork, entries: Vec<Topi
             Err(_) => shared.health.announcement_failed(),
         }
     }
-    let deadline = Instant::now() + internal_control_timeout(shared.control_timeout);
+    let deadline = Instant::now() + budget;
     for response in pending {
         let remaining = deadline.saturating_duration_since(Instant::now());
         match response.recv_timeout(remaining) {
@@ -379,10 +386,15 @@ pub(crate) fn run_control_loop(
         .max(Duration::from_millis(10))
         .min(Duration::from_secs(5));
     let mut next_maintenance = Instant::now();
+    let mut next_prune = Instant::now();
     loop {
         match shutdown_rx.try_recv() {
             Ok(()) | Err(mpsc::TryRecvError::Disconnected) => break,
             Err(mpsc::TryRecvError::Empty) => {}
+        }
+        if Instant::now() >= next_prune {
+            shared.directory.prune();
+            next_prune = Instant::now() + PRUNE_INTERVAL;
         }
         let wait = next_maintenance
             .saturating_duration_since(Instant::now())
@@ -408,7 +420,27 @@ pub(crate) fn run_control_loop(
             next_maintenance = Instant::now() + control_interval;
         }
     }
+    flush_withdrawals(&shared, &network, &command_rx);
     network.shutdown();
+}
+
+/// Send the withdrawals still queued at shutdown, within a short budget.
+fn flush_withdrawals(
+    shared: &Shared,
+    network: &ControlNetwork,
+    command_rx: &mpsc::Receiver<ControlCommand>,
+) {
+    let entries: Vec<_> = command_rx
+        .try_iter()
+        .filter_map(|command| match command {
+            ControlCommand::Withdraw(entries) => Some(entries),
+            _ => None,
+        })
+        .flatten()
+        .collect();
+    for batch in entries.chunks(MAX_DIRECTORY_BATCH) {
+        send_withdrawals(shared, network, batch.to_vec(), SHUTDOWN_BUDGET);
+    }
 }
 
 fn handle_control_command(shared: &Shared, network: &ControlNetwork, command: ControlCommand) {
@@ -424,7 +456,10 @@ fn handle_control_command(shared: &Shared, network: &ControlNetwork, command: Co
             let _ = reply.send(reconcile_directory(shared, network));
         }
         ControlCommand::Announce(entries) => announce_records(shared, network, &entries),
-        ControlCommand::Withdraw(entries) => send_withdrawals(shared, network, entries),
+        ControlCommand::Withdraw(entries) => {
+            let budget = internal_control_timeout(shared.control_timeout);
+            send_withdrawals(shared, network, entries, budget);
+        }
         ControlCommand::Renew { reply } => {
             let _ = reply.send(renew_hosted_records(shared, network));
         }

@@ -5,13 +5,13 @@ use std::sync::{Arc, Mutex, mpsc};
 use std::time::Duration;
 
 use crate::directory::{
-    ControlPlaneHealth, Directory, DirectoryHealth, ExchangeKind, RecordQos, TopicEntry,
-    TopicRecordSpec, unix_time_ms,
+    ControlPlaneHealth, Directory, DirectoryHealth, DirectoryWatch, ExchangeKind, RecordQos,
+    TopicEntry, TopicRecordSpec, unix_time_ms,
 };
 use crate::error::{Error, Result};
 use crate::escape::ById;
 use crate::identity::did_key;
-use crate::naming::{NameTable, normalize_topic, qualify_participant_topic};
+use crate::naming::{NameTable, is_reserved, normalize_topic, qualify_participant_topic};
 
 use super::builder::AgentBuilder;
 use super::control::{
@@ -329,6 +329,27 @@ impl Agent {
                 "relative topic '{topic}' needs a participant prefix; set AgentBuilder::participant"
             ))),
         }
+    }
+
+    /// Live records under `prefix` in the local directory. agentio's own
+    /// reserved records are left out unless `prefix` is itself reserved.
+    pub fn topics(&self, prefix: &str) -> Result<Vec<TopicEntry>> {
+        let prefix = normalize_topic(prefix)?;
+        let keep_reserved = is_reserved(&prefix);
+        Ok(self
+            .shared()
+            .directory
+            .entries_under(&prefix)?
+            .into_iter()
+            .filter(|entry| keep_reserved || !is_reserved(entry.topic()))
+            .collect())
+    }
+
+    /// Watch directory changes under `prefix`; the live records under it
+    /// arrive first as [`crate::DirectoryEvent::Added`]. Remote records reach the
+    /// local directory through reconciliation, queries and announcements.
+    pub fn watch(&self, prefix: &str) -> Result<DirectoryWatch> {
+        self.shared().directory.watch_topics(prefix, true)
     }
 
     /// Resolve a topic to its `TopicEntry` by looking up the local directory or performing referral resolution.

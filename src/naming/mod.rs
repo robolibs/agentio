@@ -7,4 +7,6 @@ pub mod topic;
 
 pub use machine::Machine;
 pub use table::NameTable;
-pub use topic::{normalize_topic, qualify_participant_topic};
+pub use topic::{
+    RESERVED_PREFIX, is_reserved, normalize_topic, qualify_participant_topic, topic_under,
+};
