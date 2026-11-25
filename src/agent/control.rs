@@ -264,6 +264,38 @@ pub(crate) fn withdraw_owned_entry(inner: &AgentInner, entry: &TopicEntry) {
     queue_control_command(inner, ControlCommand::Withdraw(vec![withdrawal]));
 }
 
+/// Withdraw every record the agent hosts, as one queued batch.
+pub(crate) fn withdraw_all(inner: &AgentInner) {
+    let shared = &inner.shared;
+    let _hosting = shared.hosting.lock().unwrap();
+    let keys: Vec<_> = shared
+        .hosted
+        .lock()
+        .unwrap()
+        .drain()
+        .map(|(key, _)| key)
+        .collect();
+    let mut withdrawals = Vec::with_capacity(keys.len());
+    for (topic, exchange) in keys {
+        let Some(current) = shared
+            .directory
+            .lookup_exchange(&topic, exchange)
+            .filter(|live| live.endpoint_id() == shared.endpoint_id)
+        else {
+            continue;
+        };
+        if let Ok(withdrawal) = TopicWithdrawal::signed(&current, shared.revision(), &shared.secret)
+        {
+            let _ = shared.directory.withdraw(&withdrawal);
+            withdrawals.push(withdrawal);
+        }
+        shared.withdrawn.lock().unwrap().insert((topic, exchange));
+    }
+    if !withdrawals.is_empty() {
+        queue_control_command(inner, ControlCommand::Withdraw(withdrawals));
+    }
+}
+
 fn reconcile_directory(shared: &Shared, network: &ControlNetwork) -> Result<usize> {
     struct PageState {
         target_id: EndpointId,

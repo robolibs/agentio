@@ -45,7 +45,7 @@ fn resolves_and_transfers_over_forced_quic() {
     let malformed = DatapodMsg::new(0, vec![0xff, 0xff]);
     assert!(control.call(&malformed).is_err());
 
-    assert!(client.reconcile_now().unwrap() <= 1);
+    assert!(client.reconcile_now().unwrap() <= 2);
     let mut subscriber = client.subscribe::<RemoteSample>("/remote/sample").unwrap();
 
     let mut received = None;

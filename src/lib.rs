@@ -30,8 +30,8 @@ pub use authbox;
 pub use authbox::did;
 pub use directory::{
     Delivery, Directory, DirectoryEvent, DirectoryHealth, DirectoryWatch, ExchangeKind,
-    RESOLUTION_TOPIC, RecordQos, ResolveRequest, ResolveResponse, TopicEntry, TopicRecordSpec,
-    TopicWithdrawal,
+    PRESENCE_PREFIX, PeerInfo, RESOLUTION_TOPIC, RecordQos, ResolveRequest, ResolveResponse,
+    TopicEntry, TopicRecordSpec, TopicWithdrawal, presence_topic,
 };
 pub use error::{Error, Result};
 pub use escape::ById;

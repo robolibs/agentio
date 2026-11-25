@@ -2,6 +2,8 @@
 pub mod entry;
 /// Observable control-plane health counters.
 pub mod health;
+/// Agent presence records and peer descriptions.
+pub mod presence;
 /// Bounded directory wire requests and responses.
 pub mod protocol;
 /// Verified in-memory directory storage.
@@ -15,6 +17,7 @@ pub use entry::{
 };
 pub(crate) use health::ControlPlaneHealth;
 pub use health::DirectoryHealth;
+pub use presence::{PRESENCE_PREFIX, PeerInfo, presence_topic};
 pub use protocol::{
     MAX_CONTROL_MESSAGE_BYTES, MAX_DIRECTORY_BATCH, RESOLUTION_TOPIC, RESOLUTION_TYPE_HASH,
     ResolveRequest, ResolveResponse,

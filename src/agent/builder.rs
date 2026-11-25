@@ -28,6 +28,7 @@ pub struct AgentBuilder {
     pub(crate) no_relay: bool,
     pub(crate) skip_shm: bool,
     pub(crate) rendezvous: bool,
+    pub(crate) presence: bool,
     pub(crate) lease_duration: Duration,
     pub(crate) control_timeout: Duration,
     pub(crate) local_config: Option<peerbus::LocalConfig>,
@@ -52,6 +53,7 @@ impl AgentBuilder {
             no_relay: false,
             skip_shm: false,
             rendezvous: true,
+            presence: true,
             lease_duration: crate::directory::DEFAULT_LEASE_DURATION,
             control_timeout: Duration::from_secs(6),
             local_config: None,
@@ -219,6 +221,13 @@ impl AgentBuilder {
         self
     }
 
+    /// Host no presence record: the agent stays out of other agents'
+    /// [`Agent::peers`] lists unless it hosts topics.
+    pub fn no_presence(mut self) -> Self {
+        self.presence = false;
+        self
+    }
+
     /// Set the signed directory-record lease duration.
     pub fn lease_duration(mut self, lease_duration: Duration) -> Self {
         self.lease_duration = lease_duration.max(Duration::from_millis(30));
@@ -364,7 +373,11 @@ impl AgentBuilder {
             ]),
         });
 
-        Ok(Agent { inner })
+        let agent = Agent { inner };
+        if self.presence {
+            agent.host_presence()?;
+        }
+        Ok(agent)
     }
 }
 

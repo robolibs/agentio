@@ -5,8 +5,8 @@ use std::sync::{Arc, Mutex, mpsc};
 use std::time::Duration;
 
 use crate::directory::{
-    ControlPlaneHealth, Directory, DirectoryHealth, DirectoryWatch, ExchangeKind, RecordQos,
-    TopicEntry, TopicRecordSpec, unix_time_ms,
+    ControlPlaneHealth, Directory, DirectoryHealth, DirectoryWatch, ExchangeKind, PRESENCE_PREFIX,
+    PeerInfo, RecordQos, TopicEntry, TopicRecordSpec, presence_topic, unix_time_ms,
 };
 use crate::error::{Error, Result};
 use crate::escape::ById;
@@ -17,6 +17,7 @@ use crate::rendezvous::{self, LocalAgent};
 use super::builder::AgentBuilder;
 use super::control::{
     ControlCommand, ControlWorker, adopt_node_topics, queue_control_command, resolution_targets,
+    withdraw_all,
 };
 use super::mode::{DirectoryMode, TryIntoBootstrapPeer};
 
@@ -175,6 +176,7 @@ pub(crate) struct AgentInner {
 
 impl Drop for AgentInner {
     fn drop(&mut self) {
+        withdraw_all(self);
         if self.rendezvous.is_some() {
             crate::rendezvous::withdraw(&self.shared.endpoint_id);
         }
@@ -269,7 +271,7 @@ impl Agent {
         self.shared().metadata.lock().unwrap().clone()
     }
 
-    /// Set one metadata pair and republish the rendezvous record.
+    /// Set one metadata pair and republish the rendezvous and presence records.
     pub fn set_metadata(&self, key: impl Into<String>, value: impl Into<String>) {
         self.shared()
             .metadata
@@ -277,6 +279,76 @@ impl Agent {
             .unwrap()
             .insert(key.into(), value.into());
         self.shared().refresh_rendezvous();
+        self.republish_presence();
+    }
+
+    /// Every live agent of the composition known to the local directory,
+    /// this one included, from their signed presence records.
+    pub fn peers(&self) -> Vec<PeerInfo> {
+        self.shared()
+            .directory
+            .entries_under(PRESENCE_PREFIX)
+            .unwrap_or_default()
+            .iter()
+            .filter_map(PeerInfo::from_entry)
+            .collect()
+    }
+
+    /// Watch presence records: [`crate::DirectoryEvent::Added`] when an agent
+    /// joins, `Updated` when it restarts or changes metadata, `Withdrawn` when
+    /// it shuts down and `Expired` when it stops renewing. Current peers
+    /// arrive first. [`PeerInfo::from_entry`] reads each event's record.
+    pub fn watch_peers(&self) -> Result<DirectoryWatch> {
+        self.shared().directory.watch(PRESENCE_PREFIX, true)
+    }
+
+    /// Host this agent's presence record.
+    pub(crate) fn host_presence(&self) -> Result<()> {
+        let shared = self.shared();
+        let _hosting = shared.hosting.lock().unwrap();
+        let record = HostedRecord {
+            topic: presence_topic(&shared.endpoint_id),
+            exchange: ExchangeKind::Presence,
+            request_type_hash: 0,
+            response_type_hash: None,
+            qos: None,
+            meta: shared
+                .metadata
+                .lock()
+                .unwrap()
+                .clone()
+                .into_iter()
+                .collect(),
+        };
+        let entry = shared.sign(&record)?;
+        self.register_hosted(record, &entry)
+    }
+
+    /// Re-sign the presence record with the current metadata and announce it.
+    fn republish_presence(&self) {
+        let shared = self.shared();
+        let _hosting = shared.hosting.lock().unwrap();
+        let key = (presence_topic(&shared.endpoint_id), ExchangeKind::Presence);
+        let record = {
+            let mut hosted = shared.hosted.lock().unwrap();
+            let Some(record) = hosted.get_mut(&key) else {
+                return;
+            };
+            record.meta = shared
+                .metadata
+                .lock()
+                .unwrap()
+                .clone()
+                .into_iter()
+                .collect();
+            record.clone()
+        };
+        let Ok(entry) = shared.sign(&record) else {
+            return;
+        };
+        if shared.directory.register(entry.clone()).is_ok() {
+            queue_control_command(&self.inner, ControlCommand::Announce(vec![entry]));
+        }
     }
 
     /// Access the local `Directory`.

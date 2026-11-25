@@ -31,7 +31,7 @@ fn late_joiner_learns_a_missed_announcement() {
         .build()
         .unwrap();
 
-    assert!(client.reconcile_now().unwrap() <= 1);
+    assert!(client.reconcile_now().unwrap() <= 2);
     let entry = client
         .directory()
         .lookup_exchange("/reconcile/missed", ExchangeKind::PubSub)
@@ -170,12 +170,16 @@ fn dropping_hosted_handle_withdraws_from_seed() {
             .lookup_exchange("/reconcile/withdraw", ExchangeKind::PubSub)
             .is_none()
     );
-    assert_eq!(client.name_table().resolve_name("server"), None);
+    assert_eq!(client.name_table().resolve_name("server"), Some(server_id));
 }
 
 #[test]
 fn hosted_record_renewal_advances_revision() {
-    let agent = Agent::builder().allow_any_peer().build().unwrap();
+    let agent = Agent::builder()
+        .allow_any_peer()
+        .no_presence()
+        .build()
+        .unwrap();
     let _publisher = agent
         .publish::<ReconciledSample>("/reconcile/renew")
         .unwrap();
