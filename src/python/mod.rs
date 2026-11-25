@@ -5,6 +5,7 @@
 //! also own the directory record, which is withdrawn when they are dropped.
 
 use std::path::PathBuf;
+use std::sync::Mutex;
 use std::time::Duration;
 
 use peerbus::python::{
@@ -17,8 +18,8 @@ use pyo3::exceptions::PyRuntimeError;
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList, PyModule};
 
-use crate::agent::{Agent, DirectoryMode, HostedGuard, TryIntoBootstrapPeer};
-use crate::directory::TopicEntry;
+use crate::agent::{Agent, ClientOptions, DirectoryMode, HostedGuard, TryIntoBootstrapPeer};
+use crate::directory::{DirectoryEvent, DirectoryWatch, PeerInfo, TopicEntry};
 use crate::identity::IdentitySource;
 use crate::identity::did_key::{did_key_to_endpoint, endpoint_to_did_key};
 use crate::rendezvous::{self, LocalAgent};
@@ -96,6 +97,7 @@ fn local_agent_dict(py: Python<'_>, agent: &LocalAgent) -> PyResult<Py<PyDict>> 
     dict.set_item("addr", &agent.addr)?;
     dict.set_item("pid", agent.pid)?;
     dict.set_item("started_unix_ms", agent.started_unix_ms)?;
+    dict.set_item("metadata", agent.metadata.clone())?;
     Ok(dict.into())
 }
 
@@ -126,7 +128,10 @@ impl PyAgent {
         skip_shm=false,
         rendezvous=true,
         lease_ms=None,
-        control_timeout_ms=None
+        control_timeout_ms=None,
+        metadata=None,
+        presence=true,
+        bootstrap_local=None
     ))]
     #[allow(clippy::too_many_arguments)]
     fn new(
@@ -144,6 +149,9 @@ impl PyAgent {
         rendezvous: bool,
         lease_ms: Option<u64>,
         control_timeout_ms: Option<u64>,
+        metadata: Option<std::collections::HashMap<String, String>>,
+        presence: bool,
+        bootstrap_local: Option<Vec<String>>,
     ) -> PyResult<Self> {
         let mut builder = Agent::builder();
         if let Some(name) = name {
@@ -190,6 +198,15 @@ impl PyAgent {
         }
         if let Some(ms) = lease_ms {
             builder = builder.lease_duration(Duration::from_millis(ms));
+        }
+        for (key, value) in metadata.unwrap_or_default() {
+            builder = builder.metadata(key, value);
+        }
+        if !presence {
+            builder = builder.no_presence();
+        }
+        for name in bootstrap_local.unwrap_or_default() {
+            builder = builder.bootstrap_local(&name);
         }
         if let Some(ms) = control_timeout_ms {
             builder = builder.control_timeout(Duration::from_millis(ms));
@@ -385,10 +402,95 @@ impl PyAgent {
 
     // ── consuming, by topic name ──────────────────────────────────────
 
-    fn subscribe(&self, py: Python<'_>, topic: &str) -> PyResult<PyDatapodSubscriber> {
-        py.allow_threads(|| self.agent.subscribe::<DatapodMsg>(topic))
+    /// Subscribe by topic name; `wait_s` keeps resolving while no owner exists yet.
+    #[pyo3(signature = (topic, wait_s=None))]
+    fn subscribe(
+        &self,
+        py: Python<'_>,
+        topic: &str,
+        wait_s: Option<f64>,
+    ) -> PyResult<PyDatapodSubscriber> {
+        let options = client_options(wait_s);
+        py.allow_threads(|| self.agent.subscribe_with::<DatapodMsg>(topic, &options))
             .map(Into::into)
             .map_err(py_err)
+    }
+
+    /// Live topics under `prefix`, as dicts.
+    #[pyo3(signature = (prefix="/"))]
+    fn topics(&self, py: Python<'_>, prefix: &str) -> PyResult<Py<PyList>> {
+        let list = PyList::empty(py);
+        for entry in self.agent.topics(prefix).map_err(py_err)? {
+            list.append(entry_dict(py, &entry)?)?;
+        }
+        Ok(list.into())
+    }
+
+    /// Every live agent of the composition, as dicts.
+    fn peers(&self, py: Python<'_>) -> PyResult<Py<PyList>> {
+        let list = PyList::empty(py);
+        for peer in self.agent.peers() {
+            list.append(peer_dict(py, &peer)?)?;
+        }
+        Ok(list.into())
+    }
+
+    /// Wait up to `timeout_s` for a live record of `topic`.
+    fn wait_for_topic(&self, py: Python<'_>, topic: &str, timeout_s: f64) -> PyResult<Py<PyDict>> {
+        let timeout = Duration::from_secs_f64(timeout_s.max(0.0));
+        let entry = py
+            .allow_threads(|| self.agent.wait_for_topic(topic, timeout))
+            .map_err(py_err)?;
+        entry_dict(py, &entry)
+    }
+
+    /// Directory events under `prefix`; current records arrive first.
+    #[pyo3(signature = (prefix="/"))]
+    fn watch(&self, prefix: &str) -> PyResult<PyWatch> {
+        Ok(PyWatch::from(self.agent.watch(prefix).map_err(py_err)?))
+    }
+
+    /// Presence events: agents joining, restarting, leaving and expiring.
+    fn watch_peers(&self) -> PyResult<PyWatch> {
+        Ok(PyWatch::from(self.agent.watch_peers().map_err(py_err)?))
+    }
+
+    /// The metadata this agent publishes about itself.
+    fn metadata(&self, py: Python<'_>) -> PyResult<Py<PyDict>> {
+        let dict = PyDict::new(py);
+        for (key, value) in self.agent.metadata() {
+            dict.set_item(key, value)?;
+        }
+        Ok(dict.into())
+    }
+
+    /// Set one metadata pair and republish it.
+    fn set_metadata(&self, key: &str, value: &str) {
+        self.agent.set_metadata(key, value);
+    }
+
+    /// Revoke a peer; returns whether it was allowed before.
+    fn revoke_peer(&self, peer: &str) -> PyResult<bool> {
+        self.agent.revoke_peer(peer_from_str(peer)?).map_err(py_err)
+    }
+
+    /// Accept remote connections for `topic` only from `peers`.
+    fn restrict_topic(&self, topic: &str, peers: Vec<String>) -> PyResult<()> {
+        let peers = peers
+            .iter()
+            .map(|peer| peer_from_str(peer))
+            .collect::<PyResult<Vec<_>>>()?;
+        self.agent.restrict_topic(topic, peers).map_err(py_err)
+    }
+
+    /// Lift a `restrict_topic` rule.
+    fn unrestrict_topic(&self, topic: &str) -> PyResult<()> {
+        self.agent.unrestrict_topic(topic).map_err(py_err)
+    }
+
+    /// Whether a remote peer may open `topic` now.
+    fn topic_allows(&self, topic: &str, peer: &str) -> PyResult<bool> {
+        Ok(self.agent.topic_allows(topic, &peer_from_str(peer)?))
     }
 
     fn subscribe_in(
@@ -408,10 +510,21 @@ impl PyAgent {
             .map_err(py_err)
     }
 
-    fn req_client(&self, py: Python<'_>, topic: &str) -> PyResult<PyDatapodReqClient> {
-        py.allow_threads(|| self.agent.req_client::<DatapodMsg, DatapodMsg>(topic))
-            .map(Into::into)
-            .map_err(py_err)
+    /// Open a req/res client; `wait_s` keeps resolving while no owner exists yet.
+    #[pyo3(signature = (topic, wait_s=None))]
+    fn req_client(
+        &self,
+        py: Python<'_>,
+        topic: &str,
+        wait_s: Option<f64>,
+    ) -> PyResult<PyDatapodReqClient> {
+        let options = client_options(wait_s);
+        py.allow_threads(|| {
+            self.agent
+                .req_client_with::<DatapodMsg, DatapodMsg>(topic, &options)
+        })
+        .map(Into::into)
+        .map_err(py_err)
     }
 
     fn que_client(&self, py: Python<'_>, topic: &str) -> PyResult<PyDatapodQueClient> {
@@ -430,6 +543,82 @@ impl PyAgent {
         py.allow_threads(|| self.agent.pip_client::<DatapodMsg, DatapodMsg>(topic))
             .map(Into::into)
             .map_err(py_err)
+    }
+}
+
+fn client_options(wait_s: Option<f64>) -> ClientOptions {
+    match wait_s {
+        Some(seconds) => ClientOptions::new().wait(Duration::from_secs_f64(seconds.max(0.0))),
+        None => ClientOptions::new(),
+    }
+}
+
+fn peer_dict(py: Python<'_>, peer: &PeerInfo) -> PyResult<Py<PyDict>> {
+    let dict = PyDict::new(py);
+    dict.set_item("did", peer.did_key().map_err(py_err)?)?;
+    dict.set_item("name", peer.name.as_deref())?;
+    dict.set_item("instance", peer.instance)?;
+    dict.set_item("lease_expires_at_ms", peer.lease_expires_at_ms)?;
+    let metadata = PyDict::new(py);
+    for (key, value) in &peer.metadata {
+        metadata.set_item(key, value)?;
+    }
+    dict.set_item("metadata", metadata)?;
+    Ok(dict.into())
+}
+
+/// Directory events, read with `next(timeout_s)` or `drain()`.
+#[pyclass(name = "Watch")]
+pub struct PyWatch {
+    watch: Mutex<DirectoryWatch>,
+}
+
+impl From<DirectoryWatch> for PyWatch {
+    fn from(watch: DirectoryWatch) -> Self {
+        Self {
+            watch: Mutex::new(watch),
+        }
+    }
+}
+
+fn event_dict(py: Python<'_>, event: &DirectoryEvent) -> PyResult<Py<PyDict>> {
+    let dict = entry_dict(py, event.entry())?;
+    let kind = match event {
+        DirectoryEvent::Added(_) => "added",
+        DirectoryEvent::Updated(_) => "updated",
+        DirectoryEvent::Withdrawn(_) => "withdrawn",
+        DirectoryEvent::Expired(_) => "expired",
+    };
+    dict.bind(py).set_item("event", kind)?;
+    Ok(dict)
+}
+
+#[pymethods]
+impl PyWatch {
+    /// The next event within `timeout_s`, or None.
+    fn next(&self, py: Python<'_>, timeout_s: f64) -> PyResult<Option<Py<PyDict>>> {
+        let timeout = Duration::from_secs_f64(timeout_s.max(0.0));
+        let event = py.allow_threads(|| {
+            self.watch
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .recv_timeout(timeout)
+        });
+        event.map(|event| event_dict(py, &event)).transpose()
+    }
+
+    /// Every queued event.
+    fn drain(&self, py: Python<'_>) -> PyResult<Py<PyList>> {
+        let events = self
+            .watch
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .drain();
+        let list = PyList::empty(py);
+        for event in &events {
+            list.append(event_dict(py, event)?)?;
+        }
+        Ok(list.into())
     }
 }
 
@@ -511,6 +700,7 @@ fn did_to_endpoint_id(did: &str) -> PyResult<String> {
 fn agentio(module: &Bound<'_, PyModule>) -> PyResult<()> {
     peerbus::python::register_python_module(module)?;
     module.add_class::<PyAgent>()?;
+    module.add_class::<PyWatch>()?;
     module.add_class::<HostedPublisher>()?;
     module.add_class::<HostedReqServer>()?;
     module.add_class::<HostedAnsServer>()?;
