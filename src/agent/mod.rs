@@ -12,6 +12,8 @@ mod follow;
 pub mod mode;
 /// Client and host options: QoS, metadata, waiting.
 mod options;
+/// Merged subscriptions over every topic under a prefix.
+mod prefix;
 /// Hosted handles with directory lifecycle management.
 pub mod registered;
 /// Resolver service answering directory control requests.
@@ -19,11 +21,12 @@ mod resolver;
 /// Closure-driven serving, service threads and one-shot calls.
 mod serve;
 
-pub use builder::AgentBuilder;
+pub use builder::{AgentBuilder, MIN_LOCAL_PRODUCERS};
 pub use core::Agent;
 pub use exchange::Pod;
 pub use follow::Follow;
 pub use mode::{DirectoryMode, TryIntoBootstrapPeer};
 pub use options::{ClientOptions, HostOptions};
+pub use prefix::PrefixSubscriber;
 pub use registered::{HostedGuard, Registered};
 pub use serve::{ServeQueries, ServeRequests, ServeUploads, Service, decode};
