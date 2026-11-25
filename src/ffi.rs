@@ -2,7 +2,7 @@
 //! Messages are peerbus `RawMsg` values (a `u64` kind tag plus bytes), so
 //! C programs interoperate with peerbus's C and Python bindings and with
 //! Rust agents that use `RawMsg`. Every function records a failure in a
-//! thread-local message read by [`agentio_last_error`].
+//! thread-local message read by [`agentio_last_error`](crate::ffi::agentio_last_error).
 
 use peerbus::{Publisher, RawMsg, Subscriber};
 use std::cell::RefCell;

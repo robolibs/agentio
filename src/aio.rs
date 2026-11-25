@@ -2,7 +2,7 @@
 //! blocking, and peerbus drives its own runtime with `block_on`, which
 //! panics on an async worker thread. Build agents with
 //! [`AgentBuilder::build_async`] and make every call through
-//! [`Agent::blocking`] or an [`Async`] wrapper; dropping agents and handles
+//! [`Agent::blocking`] or an [`Async`](crate::aio::Async) wrapper; dropping agents and handles
 //! is safe anywhere. A handle moves into the blocking task for the duration
 //! of one call: cancelling that call's future loses the handle, and later
 //! calls on the wrapper return an error.
