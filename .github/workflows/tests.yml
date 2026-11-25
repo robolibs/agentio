@@ -25,6 +25,24 @@ jobs:
           key: cargo-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
           restore-keys: |
             cargo-${{ runner.os }}-
-      - name: Verify
-        run: make verify
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Format
+        run: cargo fmt --package agentio -- --check
+      - name: Check
+        run: cargo check --all-targets --all-features
+      - name: Test
+        run: cargo test --all-targets --all-features -- --test-threads=1
+      - name: Clippy
+        run: cargo clippy --all-targets --all-features -- -D warnings
+      - name: Docs
+        run: cargo doc --all-features --no-deps
+        env:
+          RUSTDOCFLAGS: -Dwarnings
+      - name: C example
+        run: |
+          cargo build --lib --features ffi
+          cc -Wall -Wextra -Werror -Iinclude examples/c/pubsub.c -Ltarget/debug -lagentio -o target/debug/c_pubsub
+          LD_LIBRARY_PATH=target/debug target/debug/c_pubsub
 
