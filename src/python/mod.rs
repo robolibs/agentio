@@ -44,7 +44,7 @@ fn peer_from_str(text: &str) -> PyResult<EndpointId> {
 }
 
 fn hex_decode(text: &str) -> PyResult<Vec<u8>> {
-    if text.len() % 2 != 0 {
+    if !text.len().is_multiple_of(2) {
         return Err(PyRuntimeError::new_err("odd-length hex"));
     }
     (0..text.len())

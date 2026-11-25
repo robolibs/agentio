@@ -1,14 +1,14 @@
 use peerbus::{DatapodMsg, EndpointId, Node, NodeBuilder};
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use super::core::{
-    Agent, AgentInner, ControlLoopConfig, ControlWorker, control_channel, directory_reply_limit,
-    run_control_loop, run_resolution_loop,
-};
+use super::control::{ControlWorker, control_channel, run_control_loop};
+use super::core::{Agent, AgentInner, Shared};
 use super::mode::{DirectoryMode, TryIntoBootstrapPeer};
+use super::resolver::{directory_reply_limit, run_resolution_loop};
 use crate::directory::{ControlPlaneHealth, Directory, RESOLUTION_TOPIC, next_revision_seed};
 use crate::error::{Error, Result};
 use crate::identity::{IdentitySource, resolve_identity};
@@ -251,51 +251,38 @@ impl AgentBuilder {
             None
         };
         let server = node.req_server::<DatapodMsg, DatapodMsg>(RESOLUTION_TOPIC)?;
-        let health = Arc::new(ControlPlaneHealth::default());
-        let hosted_records = Arc::new(Mutex::new(std::collections::HashMap::new()));
-        let hosting = Arc::new(Mutex::new(()));
-        let withdrawn = Arc::new(Mutex::new(std::collections::HashSet::new()));
-        let next_revision = Arc::new(AtomicU64::new(next_revision_seed()));
+        let shared = Arc::new(Shared {
+            node,
+            secret,
+            endpoint_id,
+            machine_name: machine_name.clone(),
+            directory,
+            name_table,
+            mode: self.directory_mode,
+            seeds: self.bootstrap_peers,
+            hosted: Mutex::new(HashMap::new()),
+            hosting: Mutex::new(()),
+            withdrawn: Mutex::new(HashSet::new()),
+            next_revision: AtomicU64::new(next_revision_seed()),
+            health: ControlPlaneHealth::default(),
+            lease_duration: self.lease_duration,
+            control_timeout: self.control_timeout,
+        });
         let (resolver_shutdown_tx, resolver_shutdown_rx) = std::sync::mpsc::channel();
-        let worker_health = health.clone();
-        let dir_clone = directory.clone();
-        let resolver_names = name_table.clone();
         let reply_limit = directory_reply_limit(self.local_config.as_ref());
+        let resolver_shared = shared.clone();
         let resolver_join = std::thread::Builder::new()
             .name(format!("agentio-resolver-{machine_name}"))
             .spawn(move || {
-                run_resolution_loop(
-                    server,
-                    dir_clone,
-                    resolver_names,
-                    worker_health,
-                    reply_limit,
-                    resolver_shutdown_rx,
-                );
+                run_resolution_loop(server, resolver_shared, reply_limit, resolver_shutdown_rx);
             })?;
 
-        let control_config = ControlLoopConfig {
-            node: node.clone(),
-            secret: secret.clone(),
-            endpoint_id,
-            mode: self.directory_mode.clone(),
-            seeds: self.bootstrap_peers.clone(),
-            directory: directory.clone(),
-            name_table: name_table.clone(),
-            machine_name: machine_name.clone(),
-            hosted_records: hosted_records.clone(),
-            hosting: hosting.clone(),
-            withdrawn: withdrawn.clone(),
-            next_revision: next_revision.clone(),
-            health: health.clone(),
-            lease_duration: self.lease_duration,
-            control_timeout: self.control_timeout,
-        };
         let (control_tx, control_rx) = control_channel();
         let (control_shutdown_tx, control_shutdown_rx) = std::sync::mpsc::channel();
+        let control_shared = shared.clone();
         let control_join = match std::thread::Builder::new()
             .name(format!("agentio-control-{machine_name}"))
-            .spawn(move || run_control_loop(control_config, control_rx, control_shutdown_rx))
+            .spawn(move || run_control_loop(control_shared, control_rx, control_shutdown_rx))
         {
             Ok(join) => join,
             Err(error) => {
@@ -306,27 +293,13 @@ impl AgentBuilder {
         };
 
         let inner = Arc::new(AgentInner {
-            node,
-            secret,
-            directory,
-            name_table,
-            machine_name,
+            shared,
             participant: self.participant,
-            endpoint_id,
-            directory_mode: self.directory_mode,
-            bootstrap_peers: self.bootstrap_peers,
             allowed_peers: Mutex::new(self.allowed_peers),
             allow_any_peer: self.allow_any_peer,
             no_relay: self.no_relay,
             skip_shm: self.skip_shm,
-            lease_duration: self.lease_duration,
-            control_timeout: self.control_timeout,
-            health,
-            next_revision,
-            hosted_records,
             rendezvous,
-            hosting,
-            withdrawn,
             control_tx,
             workers: Mutex::new(vec![
                 ControlWorker {

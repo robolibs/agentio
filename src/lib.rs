@@ -24,7 +24,7 @@ pub mod python;
 pub mod rendezvous;
 
 pub use agent::{
-    Agent, AgentBuilder, DirectoryMode, HostedGuard, Registered, TryIntoBootstrapPeer,
+    Agent, AgentBuilder, DirectoryMode, HostedGuard, Pod, Registered, TryIntoBootstrapPeer,
 };
 pub use authbox;
 pub use authbox::did;

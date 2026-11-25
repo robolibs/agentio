@@ -3,7 +3,8 @@ use std::sync::Weak;
 
 use crate::directory::TopicEntry;
 
-use super::core::{AgentInner, withdraw_owned_entry};
+use super::control::withdraw_owned_entry;
+use super::core::AgentInner;
 
 /// Withdraws a hosted topic's signed directory record when dropped.
 pub struct HostedGuard {
