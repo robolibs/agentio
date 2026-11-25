@@ -318,6 +318,7 @@ impl AgentBuilder {
             mode: self.directory_mode,
             seeds: self.bootstrap_peers,
             hosted: Mutex::new(HashMap::new()),
+            standby: Mutex::new(HashMap::new()),
             hosting: Mutex::new(()),
             withdrawn: Mutex::new(HashSet::new()),
             next_revision: AtomicU64::new(next_revision_seed()),

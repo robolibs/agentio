@@ -245,8 +245,19 @@ pub(crate) fn withdraw_owned_entry(inner: &AgentInner, entry: &TopicEntry) {
     let shared = &inner.shared;
     let _hosting = shared.hosting.lock().unwrap();
     let key = (entry.topic().to_string(), entry.exchange());
-    shared.hosted.lock().unwrap().remove(&key);
+    let hosted = shared.hosted.lock().unwrap().remove(&key);
+    let standby = shared.standby.lock().unwrap().remove(&key);
+    if hosted
+        .as_ref()
+        .or(standby.as_ref())
+        .is_some_and(|record| record.restricted)
+    {
+        shared.node.unrestrict_topic(entry.topic());
+    }
     shared.withdrawn.lock().unwrap().insert(key);
+    if hosted.is_none() && standby.is_some() {
+        return;
+    }
     // A withdrawal binds to one exact revision; renewals may have replaced the handle's copy.
     let current = shared
         .directory
@@ -269,6 +280,7 @@ pub(crate) fn withdraw_owned_entry(inner: &AgentInner, entry: &TopicEntry) {
 pub(crate) fn withdraw_all(inner: &AgentInner) {
     let shared = &inner.shared;
     let _hosting = shared.hosting.lock().unwrap();
+    shared.standby.lock().unwrap().clear();
     let keys: Vec<_> = shared
         .hosted
         .lock()
@@ -294,6 +306,44 @@ pub(crate) fn withdraw_all(inner: &AgentInner) {
     }
     if !withdrawals.is_empty() {
         queue_control_command(inner, ControlCommand::Withdraw(withdrawals));
+    }
+}
+
+/// Claim every standby record whose topic has no live owner record left.
+fn claim_standby(shared: &Shared, network: &ControlNetwork) {
+    let free: Vec<HostedRecord> = shared
+        .standby
+        .lock()
+        .unwrap()
+        .values()
+        .filter(|record| {
+            shared
+                .directory
+                .lookup_exchange(&record.topic, record.exchange)
+                .is_none()
+        })
+        .cloned()
+        .collect();
+    if free.is_empty() {
+        return;
+    }
+    let _hosting = shared.hosting.lock().unwrap();
+    let mut claimed = Vec::new();
+    for record in free {
+        let Ok(entry) = shared.sign(&record) else {
+            continue;
+        };
+        if shared.directory.register(entry.clone()).is_ok() {
+            shared.standby.lock().unwrap().remove(&record.key());
+            shared.hosted.lock().unwrap().insert(record.key(), record);
+            claimed.push(entry);
+        }
+    }
+    if !claimed.is_empty() {
+        shared.sync_names();
+        for batch in claimed.chunks(MAX_DIRECTORY_BATCH) {
+            announce_records(shared, network, batch);
+        }
     }
 }
 
@@ -432,6 +482,7 @@ pub(crate) fn run_control_loop(
         if Instant::now() >= next_prune {
             shared.directory.prune();
             shared.refresh_rendezvous();
+            claim_standby(&shared, &network);
             next_prune = Instant::now() + PRUNE_INTERVAL;
         }
         let wait = next_maintenance
@@ -670,6 +721,7 @@ pub(crate) fn adopt_node_topics(shared: &Shared) -> Vec<TopicEntry> {
             response_type_hash: None,
             qos: None,
             meta: Vec::new(),
+            restricted: false,
         };
         let key = record.key();
         if shared.hosted.lock().unwrap().contains_key(&key)

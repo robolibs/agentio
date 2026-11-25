@@ -46,6 +46,19 @@ impl<H> Registered<H> {
         &self.guard.entry
     }
 
+    /// Whether this handle's record is live in the directory: false for a
+    /// standby still waiting to claim its topic, or once the agent is gone.
+    pub fn is_active(&self) -> bool {
+        let key = (
+            self.guard.entry.topic().to_string(),
+            self.guard.entry.exchange(),
+        );
+        self.guard
+            .agent
+            .upgrade()
+            .is_some_and(|agent| agent.shared.hosted.lock().unwrap().contains_key(&key))
+    }
+
     /// Split the peerbus handle from the record guard, for wrappers that
     /// must own the bare handle; the record stays hosted until the guard
     /// drops.

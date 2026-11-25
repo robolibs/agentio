@@ -32,6 +32,8 @@ pub(crate) struct HostedRecord {
     pub(crate) response_type_hash: Option<u64>,
     pub(crate) qos: Option<RecordQos>,
     pub(crate) meta: Vec<(String, String)>,
+    /// Whether the node gates this topic to a peer list while it is hosted.
+    pub(crate) restricted: bool,
 }
 
 impl HostedRecord {
@@ -53,6 +55,8 @@ pub(crate) struct Shared {
     pub(crate) mode: DirectoryMode,
     pub(crate) seeds: Vec<EndpointId>,
     pub(crate) hosted: Mutex<HashMap<HostedKey, HostedRecord>>,
+    /// Records hosted as standby, claimed once no live owner record remains.
+    pub(crate) standby: Mutex<HashMap<HostedKey, HostedRecord>>,
     /// Held while a handle is created and registered, and by renewal and
     /// adoption while they scan.
     pub(crate) hosting: Mutex<()>,
@@ -319,6 +323,7 @@ impl Agent {
                 .clone()
                 .into_iter()
                 .collect(),
+            restricted: false,
         };
         let entry = shared.sign(&record)?;
         self.register_hosted(record, &entry)
@@ -387,6 +392,50 @@ impl Agent {
     /// Whether an inbound connection from `peer` would be accepted now.
     pub fn allows_peer(&self, peer: &EndpointId) -> bool {
         self.shared().node.allows_peer(peer)
+    }
+
+    /// Revoke a peer: refuse its new connections, close its live inbound
+    /// ones, and drop it from [`Agent::allowed_peers`]. Overrides
+    /// `allow_any_peer`; [`Agent::allow_peer`] lifts it again. Returns
+    /// whether the peer was allowed before. Same-host shared memory is not
+    /// authenticated, so a co-located peer is revoked only with `skip_shm`.
+    pub fn revoke_peer(&self, peer: impl TryIntoBootstrapPeer) -> Result<bool> {
+        let peer = peer.try_into_bootstrap_peer()?;
+        self.inner
+            .allowed_peers
+            .lock()
+            .unwrap()
+            .retain(|allowed| *allowed != peer);
+        Ok(self.shared().node.disallow_peer(peer))
+    }
+
+    /// Accept remote connections for `topic` only from `peers`, in every
+    /// exchange family. Enforced on QUIC; same-host shared memory is not
+    /// authenticated.
+    pub fn restrict_topic(
+        &self,
+        topic: &str,
+        peers: impl IntoIterator<Item = EndpointId>,
+    ) -> Result<()> {
+        self.shared()
+            .node
+            .restrict_topic(&normalize_topic(topic)?, peers);
+        Ok(())
+    }
+
+    /// Lift a [`Agent::restrict_topic`] rule.
+    pub fn unrestrict_topic(&self, topic: &str) -> Result<()> {
+        self.shared()
+            .node
+            .unrestrict_topic(&normalize_topic(topic)?);
+        Ok(())
+    }
+
+    /// Whether a remote `peer` may open `topic` under the current rules.
+    pub fn topic_allows(&self, topic: &str, peer: &EndpointId) -> bool {
+        normalize_topic(topic)
+            .map(|topic| self.shared().node.topic_allows(&topic, peer))
+            .unwrap_or(false)
     }
 
     /// Return the configured directory mode.

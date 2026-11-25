@@ -22,7 +22,7 @@ python = ["dep:pyo3", "peerbus/python"]
 inherits = "dev"
 
 [dependencies]
-peerbus = { git = "https://github.com/robolibs/peerbus", rev = "072201afa00b4e9fcef45243a65ed954c77495ab" }
+peerbus = { git = "https://github.com/robolibs/peerbus", rev = "5ec9d8898d0db7ff034a15376f3aa41b87f36aff" }
 authbox = { git = "https://github.com/robolibs/authbox", tag = "v0.1.2" }
 datapod = { git = "https://github.com/robolibs/datapod", tag = "0.6.2" }
 serde = { version = "1.0", features = ["derive"] }

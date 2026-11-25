@@ -1,4 +1,4 @@
-use peerbus::TopicQos;
+use peerbus::{EndpointId, TopicQos};
 use std::time::Duration;
 
 /// How a client handle resolves and opens a topic.
@@ -37,6 +37,8 @@ impl ClientOptions {
 pub struct HostOptions {
     pub(crate) qos: Option<TopicQos>,
     pub(crate) meta: Vec<(String, String)>,
+    pub(crate) standby: bool,
+    pub(crate) allow_only: Option<Vec<EndpointId>>,
 }
 
 impl HostOptions {
@@ -57,6 +59,21 @@ impl HostOptions {
         let key = key.into();
         self.meta.retain(|(existing, _)| existing != &key);
         self.meta.push((key, value.into()));
+        self
+    }
+
+    /// Host as a standby when another live owner holds the topic: the
+    /// handle opens now and its record is claimed once no live owner record
+    /// remains in the local directory.
+    pub fn standby(mut self) -> Self {
+        self.standby = true;
+        self
+    }
+
+    /// Accept remote connections for this topic only from these peers.
+    /// Enforced on QUIC; same-host shared memory is not authenticated.
+    pub fn allow_only(mut self, peers: impl IntoIterator<Item = EndpointId>) -> Self {
+        self.allow_only = Some(peers.into_iter().collect());
         self
     }
 }

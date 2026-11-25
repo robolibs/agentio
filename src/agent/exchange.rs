@@ -63,6 +63,7 @@ impl Wire {
             response_type_hash: self.response,
             qos: options.qos.map(Into::into),
             meta: options.meta.clone(),
+            restricted: options.allow_only.is_some(),
         }
     }
 }
@@ -112,9 +113,27 @@ impl Agent {
         let shared = self.shared();
         let _hosting = shared.hosting.lock().unwrap();
         let handle = open(&shared.node, &topic, options.qos.unwrap_or_default())?;
+        if let Some(peers) = &options.allow_only {
+            shared.node.restrict_topic(&topic, peers.iter().copied());
+        }
         let record = wire.record(topic, options);
-        let entry = shared.sign(&record)?;
-        self.register_hosted(record, &entry)?;
+        let registered = shared
+            .sign(&record)
+            .and_then(|entry| self.register_hosted(record.clone(), &entry).map(|()| entry));
+        let entry = match registered {
+            Ok(entry) => entry,
+            Err(Error::OwnershipConflict { .. }) if options.standby => {
+                let entry = shared.sign(&record)?;
+                shared.standby.lock().unwrap().insert(record.key(), record);
+                entry
+            }
+            Err(error) => {
+                if record.restricted {
+                    shared.node.unrestrict_topic(&record.topic);
+                }
+                return Err(error);
+            }
+        };
         Ok(Registered::new(handle, entry, Arc::downgrade(&self.inner)))
     }
 

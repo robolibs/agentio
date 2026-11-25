@@ -2649,7 +2649,7 @@ dependencies = [
 [[package]]
 name = "peerbus"
 version = "0.4.2"
-source = "git+https://github.com/robolibs/peerbus?rev=072201afa00b4e9fcef45243a65ed954c77495ab#072201afa00b4e9fcef45243a65ed954c77495ab"
+source = "git+https://github.com/robolibs/peerbus?rev=5ec9d8898d0db7ff034a15376f3aa41b87f36aff#5ec9d8898d0db7ff034a15376f3aa41b87f36aff"
 dependencies = [
  "authbox",
  "blake3",
