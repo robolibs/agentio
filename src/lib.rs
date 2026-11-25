@@ -24,7 +24,8 @@ pub mod python;
 pub mod rendezvous;
 
 pub use agent::{
-    Agent, AgentBuilder, DirectoryMode, HostedGuard, Pod, Registered, TryIntoBootstrapPeer,
+    Agent, AgentBuilder, ClientOptions, DirectoryMode, HostOptions, HostedGuard, Pod, Registered,
+    TryIntoBootstrapPeer,
 };
 pub use authbox;
 pub use authbox::did;
@@ -42,5 +43,5 @@ pub use naming::{
     Machine, NameTable, RESERVED_PREFIX, is_reserved, normalize_topic, qualify_participant_topic,
     topic_under,
 };
-pub use peerbus::{DatapodMsg, LocalConfig};
+pub use peerbus::{DatapodMsg, DeliveryPolicy, LocalConfig, TopicQos};
 pub use rendezvous::{LocalAgent, find_local, find_local_did, local_agents, rendezvous_dir};

@@ -21,6 +21,7 @@ pub(crate) enum ControlCommand {
     Query {
         target_ids: Vec<EndpointId>,
         request: ResolveRequest,
+        deadline: Instant,
         reply: mpsc::Sender<Result<TopicEntry>>,
     },
     Reconcile {
@@ -485,9 +486,11 @@ fn handle_control_command(shared: &Shared, network: &ControlNetwork, command: Co
         ControlCommand::Query {
             target_ids,
             request,
+            deadline,
             reply,
         } => {
-            let _ = reply.send(query_directory(shared, network, &target_ids, &request));
+            let answer = query_directory(shared, network, &target_ids, &request, deadline);
+            let _ = reply.send(answer);
         }
         ControlCommand::Reconcile { reply } => {
             let _ = reply.send(reconcile_directory(shared, network));
@@ -508,6 +511,7 @@ fn query_directory(
     network: &ControlNetwork,
     target_ids: &[EndpointId],
     request: &ResolveRequest,
+    deadline: Instant,
 ) -> Result<TopicEntry> {
     let ResolveRequest::Query {
         topic,
@@ -520,7 +524,6 @@ fn query_directory(
             "query command carried a non-query request".to_string(),
         ));
     };
-    let deadline = Instant::now() + internal_control_timeout(shared.control_timeout);
     let mut pending = Vec::new();
     for target_id in target_ids {
         if let Ok(response) = network.request(*target_id, request.clone()) {

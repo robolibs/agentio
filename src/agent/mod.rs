@@ -8,6 +8,8 @@ pub mod core;
 mod exchange;
 /// Directory topology and peer conversion types.
 pub mod mode;
+/// Client and host options: QoS, metadata, waiting.
+mod options;
 /// Hosted handles with directory lifecycle management.
 pub mod registered;
 /// Resolver service answering directory control requests.
@@ -17,4 +19,5 @@ pub use builder::AgentBuilder;
 pub use core::Agent;
 pub use exchange::Pod;
 pub use mode::{DirectoryMode, TryIntoBootstrapPeer};
+pub use options::{ClientOptions, HostOptions};
 pub use registered::{HostedGuard, Registered};
