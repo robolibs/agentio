@@ -5,8 +5,8 @@ use std::sync::{Arc, Mutex, mpsc};
 use std::time::Duration;
 
 use crate::directory::{
-    ControlPlaneHealth, Directory, DirectoryHealth, ExchangeKind, TopicEntry, TopicRecordSpec,
-    unix_time_ms,
+    ControlPlaneHealth, Directory, DirectoryHealth, ExchangeKind, RecordQos, TopicEntry,
+    TopicRecordSpec, unix_time_ms,
 };
 use crate::error::{Error, Result};
 use crate::escape::ById;
@@ -28,6 +28,8 @@ pub(crate) struct HostedRecord {
     pub(crate) exchange: ExchangeKind,
     pub(crate) request_type_hash: u64,
     pub(crate) response_type_hash: Option<u64>,
+    pub(crate) qos: Option<RecordQos>,
+    pub(crate) meta: Vec<(String, String)>,
 }
 
 impl HostedRecord {
@@ -42,6 +44,8 @@ pub(crate) struct Shared {
     pub(crate) secret: SecretKey,
     pub(crate) endpoint_id: EndpointId,
     pub(crate) machine_name: String,
+    /// Random per-start nonce carried by every record this agent signs.
+    pub(crate) instance: u64,
     pub(crate) directory: Directory,
     pub(crate) name_table: NameTable,
     pub(crate) mode: DirectoryMode,
@@ -74,7 +78,7 @@ impl Shared {
 
     /// Sign a fresh revision of `record` with a full lease.
     pub(crate) fn sign(&self, record: &HostedRecord) -> Result<TopicEntry> {
-        let spec = TopicRecordSpec::new(
+        let mut spec = TopicRecordSpec::new(
             &record.topic,
             record.exchange,
             record.request_type_hash,
@@ -82,7 +86,13 @@ impl Shared {
             self.revision(),
             Some(&self.machine_name),
         )
-        .lease_expires_at_ms(self.lease_deadline());
+        .lease_expires_at_ms(self.lease_deadline())
+        .instance(self.instance)
+        .addr(&self.node.endpoint_addr())
+        .meta(record.meta.clone());
+        if let Some(qos) = record.qos {
+            spec = spec.qos(qos);
+        }
         TopicEntry::signed(spec, &self.secret)
     }
 

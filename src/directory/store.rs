@@ -213,6 +213,7 @@ fn exchange_rank(exchange: ExchangeKind) -> u8 {
         ExchangeKind::QueAns => 2,
         ExchangeKind::PutAck => 3,
         ExchangeKind::Pip => 4,
+        ExchangeKind::Presence => 5,
     }
 }
 

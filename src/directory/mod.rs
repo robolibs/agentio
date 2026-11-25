@@ -9,7 +9,8 @@ pub mod store;
 
 pub(crate) use entry::next_revision_seed;
 pub use entry::{
-    DEFAULT_LEASE_DURATION, DIRECTORY_PROTOCOL_VERSION, ExchangeKind, TopicEntry, TopicRecordSpec,
+    DEFAULT_LEASE_DURATION, DIRECTORY_PROTOCOL_VERSION, Delivery, ExchangeKind,
+    MAX_RECORD_ADDR_BYTES, MAX_RECORD_META_BYTES, RecordQos, TopicEntry, TopicRecordSpec,
     TopicWithdrawal, default_lease_deadline_ms, unix_time_ms,
 };
 pub(crate) use health::ControlPlaneHealth;

@@ -53,6 +53,15 @@ pub enum Error {
         topic: String,
     },
 
+    /// Record field outside its bounds or inconsistent with its owner.
+    #[error("invalid directory record '{topic}': {reason}")]
+    InvalidRecord {
+        /// Affected topic.
+        topic: String,
+        /// Validation failure summary.
+        reason: String,
+    },
+
     /// Unsupported directory wire version.
     #[error("unsupported directory protocol version {0}")]
     UnsupportedProtocol(u16),

@@ -70,7 +70,7 @@ fn answer(shared: &Shared, request: ResolveRequest, reply_limit: usize) -> Resol
             });
             ResolveResponse::QueryResult {
                 found: entry.is_some(),
-                entry,
+                entry: entry.map(Box::new),
             }
         }
         ResolveRequest::List {

@@ -18,7 +18,7 @@ use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList, PyModule};
 
 use crate::agent::{Agent, DirectoryMode, HostedGuard, TryIntoBootstrapPeer};
-use crate::directory::{ExchangeKind, TopicEntry};
+use crate::directory::TopicEntry;
 use crate::identity::IdentitySource;
 use crate::identity::did_key::{did_key_to_endpoint, endpoint_to_did_key};
 use crate::rendezvous::{self, LocalAgent};
@@ -66,20 +66,10 @@ fn hex_encode(bytes: &[u8]) -> String {
     out
 }
 
-fn exchange_name(exchange: ExchangeKind) -> &'static str {
-    match exchange {
-        ExchangeKind::PubSub => "pubsub",
-        ExchangeKind::ReqRes => "reqres",
-        ExchangeKind::QueAns => "queans",
-        ExchangeKind::PutAck => "putack",
-        ExchangeKind::Pip => "pip",
-    }
-}
-
 fn entry_dict(py: Python<'_>, entry: &TopicEntry) -> PyResult<Py<PyDict>> {
     let dict = PyDict::new(py);
     dict.set_item("topic", entry.topic())?;
-    dict.set_item("exchange", exchange_name(entry.exchange()))?;
+    dict.set_item("exchange", entry.exchange().as_str())?;
     dict.set_item(
         "did",
         endpoint_to_did_key(&entry.endpoint_id()).map_err(py_err)?,
@@ -89,6 +79,12 @@ fn entry_dict(py: Python<'_>, entry: &TopicEntry) -> PyResult<Py<PyDict>> {
     dict.set_item("revision", entry.revision())?;
     dict.set_item("lease_expires_at_ms", entry.lease_expires_at_ms())?;
     dict.set_item("machine_name", entry.machine_name())?;
+    dict.set_item("instance", entry.instance())?;
+    let meta = PyDict::new(py);
+    for (key, value) in entry.meta() {
+        meta.set_item(key, value)?;
+    }
+    dict.set_item("meta", meta)?;
     Ok(dict.into())
 }
 

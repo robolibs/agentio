@@ -54,6 +54,8 @@ impl Wire {
             exchange: self.exchange,
             request_type_hash: self.request,
             response_type_hash: self.response,
+            qos: None,
+            meta: Vec::new(),
         }
     }
 }

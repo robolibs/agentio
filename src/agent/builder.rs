@@ -256,6 +256,7 @@ impl AgentBuilder {
             secret,
             endpoint_id,
             machine_name: machine_name.clone(),
+            instance: instance_nonce(),
             directory,
             name_table,
             mode: self.directory_mode,
@@ -315,6 +316,13 @@ impl AgentBuilder {
 
         Ok(Agent { inner })
     }
+}
+
+/// A random per-start nonce, nonzero.
+fn instance_nonce() -> u64 {
+    use std::hash::BuildHasher;
+    let nonce = std::collections::hash_map::RandomState::new().hash_one(next_revision_seed());
+    nonce.max(1)
 }
 
 fn configure_inbound_policy(

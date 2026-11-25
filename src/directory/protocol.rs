@@ -54,7 +54,7 @@ pub enum ResolveResponse {
         /// Whether a matching record exists.
         found: bool,
         /// Verified candidate record when found.
-        entry: Option<TopicEntry>,
+        entry: Option<Box<TopicEntry>>,
     },
     /// One stable directory page.
     ListResult {

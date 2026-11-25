@@ -462,8 +462,9 @@ fn query_directory(
             match pending[index].1.try_recv() {
                 Ok(Ok(ResolveResponse::QueryResult {
                     found: true,
-                    entry: Some(entry),
+                    entry: Some(boxed),
                 })) => {
+                    let entry = *boxed;
                     if entry.topic() != topic {
                         shared.health.reject_record();
                         pending.swap_remove(index);
@@ -592,6 +593,8 @@ pub(crate) fn adopt_node_topics(shared: &Shared) -> Vec<TopicEntry> {
             exchange,
             request_type_hash: hosted.type_hash,
             response_type_hash: None,
+            qos: None,
+            meta: Vec::new(),
         };
         let key = record.key();
         if shared.hosted.lock().unwrap().contains_key(&key)
