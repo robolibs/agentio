@@ -5,8 +5,8 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use super::core::{
-    Agent, AgentInner, ControlLoopConfig, ControlWorker, control_channel, run_control_loop,
-    run_resolution_loop,
+    Agent, AgentInner, ControlLoopConfig, ControlWorker, control_channel, directory_reply_limit,
+    run_control_loop, run_resolution_loop,
 };
 use super::mode::{DirectoryMode, TryIntoBootstrapPeer};
 use crate::directory::{ControlPlaneHealth, Directory, RESOLUTION_TOPIC, next_revision_seed};
@@ -260,6 +260,7 @@ impl AgentBuilder {
         let worker_health = health.clone();
         let dir_clone = directory.clone();
         let resolver_names = name_table.clone();
+        let reply_limit = directory_reply_limit(self.local_config.as_ref());
         let resolver_join = std::thread::Builder::new()
             .name(format!("agentio-resolver-{machine_name}"))
             .spawn(move || {
@@ -268,6 +269,7 @@ impl AgentBuilder {
                     dir_clone,
                     resolver_names,
                     worker_health,
+                    reply_limit,
                     resolver_shutdown_rx,
                 );
             })?;

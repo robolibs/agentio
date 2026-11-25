@@ -8,9 +8,9 @@ use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
 use crate::directory::{
-    ControlPlaneHealth, Directory, DirectoryHealth, ExchangeKind, MAX_DIRECTORY_BATCH,
-    RESOLUTION_TOPIC, RESOLUTION_TYPE_HASH, ResolveRequest, ResolveResponse, TopicEntry,
-    TopicRecordSpec, TopicWithdrawal, unix_time_ms,
+    ControlPlaneHealth, Directory, DirectoryHealth, ExchangeKind, MAX_CONTROL_MESSAGE_BYTES,
+    MAX_DIRECTORY_BATCH, RESOLUTION_TOPIC, RESOLUTION_TYPE_HASH, ResolveRequest, ResolveResponse,
+    TopicEntry, TopicRecordSpec, TopicWithdrawal, unix_time_ms,
 };
 use crate::error::{Error, Result};
 use crate::escape::ById;
@@ -1318,11 +1318,54 @@ fn renew_hosted_records(config: &ControlLoopConfig, network: &ControlNetwork) ->
     renewed.len()
 }
 
+/// Bytes a directory reply may use: the local payload slot, less the message envelope.
+pub(crate) fn directory_reply_limit(local: Option<&peerbus::LocalConfig>) -> usize {
+    const ENVELOPE: usize = 1024;
+    local
+        .map_or(MAX_CONTROL_MESSAGE_BYTES, |config| {
+            config.max_payload_bytes.saturating_sub(ENVELOPE)
+        })
+        .min(MAX_CONTROL_MESSAGE_BYTES)
+}
+
+/// One directory page that fits in `max_bytes`; the page halves until it does.
+fn bounded_list_page(
+    directory: &Directory,
+    generation: Option<u64>,
+    offset: usize,
+    mut limit: usize,
+    max_bytes: usize,
+) -> ResolveResponse {
+    loop {
+        let response = match directory.snapshot_page(generation, offset, limit) {
+            Ok((generation, entries, next_offset)) => ResolveResponse::ListResult {
+                generation,
+                entries,
+                next_offset,
+            },
+            Err(error) => {
+                return ResolveResponse::Rejected {
+                    message: error.to_string(),
+                };
+            }
+        };
+        if limit <= 1
+            || response
+                .to_bytes()
+                .is_ok_and(|bytes| bytes.len() <= max_bytes)
+        {
+            return response;
+        }
+        limit /= 2;
+    }
+}
+
 pub(crate) fn run_resolution_loop(
     mut server: ReqServer<DatapodMsg, DatapodMsg>,
     directory: Directory,
     name_table: NameTable,
     health: Arc<ControlPlaneHealth>,
+    reply_limit: usize,
     shutdown_rx: std::sync::mpsc::Receiver<()>,
 ) {
     loop {
@@ -1360,16 +1403,7 @@ pub(crate) fn run_resolution_loop(
                             generation,
                             offset,
                             limit,
-                        } => match directory.snapshot_page(generation, offset, limit) {
-                            Ok((generation, entries, next_offset)) => ResolveResponse::ListResult {
-                                generation,
-                                entries,
-                                next_offset,
-                            },
-                            Err(error) => ResolveResponse::Rejected {
-                                message: error.to_string(),
-                            },
-                        },
+                        } => bounded_list_page(&directory, generation, offset, limit, reply_limit),
                         ResolveRequest::Announce { entries } => {
                             match directory.register_many(entries) {
                                 Ok(count) => ResolveResponse::Announced { count },
