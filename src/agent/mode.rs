@@ -1,6 +1,6 @@
 use crate::error::Result;
 use crate::identity::did_key;
-use peerbus::EndpointId;
+use peerbus::{EndpointAddr, EndpointId};
 
 /// Directory mode for topic resolution within a Robot composition.
 #[derive(Debug, Clone)]
@@ -15,6 +15,35 @@ pub enum DirectoryMode {
 pub trait TryIntoBootstrapPeer {
     /// Convert this value into a validated endpoint identifier.
     fn try_into_bootstrap_peer(self) -> Result<EndpointId>;
+
+    /// Convert this value into an endpoint identifier and, when the value
+    /// carries one, a dial address that avoids discovery.
+    fn try_into_seed(self) -> Result<(EndpointId, Option<EndpointAddr>)>
+    where
+        Self: Sized,
+    {
+        Ok((self.try_into_bootstrap_peer()?, None))
+    }
+}
+
+impl TryIntoBootstrapPeer for EndpointAddr {
+    fn try_into_bootstrap_peer(self) -> Result<EndpointId> {
+        Ok(self.id)
+    }
+
+    fn try_into_seed(self) -> Result<(EndpointId, Option<EndpointAddr>)> {
+        Ok((self.id, Some(self)))
+    }
+}
+
+impl TryIntoBootstrapPeer for &EndpointAddr {
+    fn try_into_bootstrap_peer(self) -> Result<EndpointId> {
+        Ok(self.id)
+    }
+
+    fn try_into_seed(self) -> Result<(EndpointId, Option<EndpointAddr>)> {
+        Ok((self.id, Some(self.clone())))
+    }
 }
 
 impl TryIntoBootstrapPeer for EndpointId {

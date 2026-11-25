@@ -89,19 +89,23 @@ struct ControlNetwork {
 }
 
 impl ControlNetwork {
-    fn new(shared: &Shared) -> Self {
+    fn new(shared: &Arc<Shared>) -> Self {
         let mut workers = HashMap::new();
         for target_id in shared.targets() {
             if target_id == shared.endpoint_id || workers.contains_key(&target_id) {
                 continue;
             }
             let (tx, rx) = mpsc::sync_channel::<RemoteCall>(1);
-            let node = shared.node.clone();
+            let shared = shared.clone();
             let join = std::thread::Builder::new()
                 .name(format!("agentio-seed-{target_id}"))
                 .spawn(move || {
-                    let open =
-                        || node.req_client::<DatapodMsg, DatapodMsg>(target_id, RESOLUTION_TOPIC);
+                    let open = || {
+                        shared.node.req_client::<DatapodMsg, DatapodMsg>(
+                            shared.dial(target_id),
+                            RESOLUTION_TOPIC,
+                        )
+                    };
                     let mut client = open();
                     while let Ok(call) = rx.recv() {
                         let mut response = match &mut client {
@@ -394,6 +398,7 @@ pub(crate) fn run_control_loop(
         }
         if Instant::now() >= next_prune {
             shared.directory.prune();
+            shared.refresh_rendezvous();
             next_prune = Instant::now() + PRUNE_INTERVAL;
         }
         let wait = next_maintenance

@@ -1,5 +1,5 @@
 use peerbus::{
-    AckServer, AnsServer, EndpointId, Node, PipClient, PipServer, Publisher, PutClient, QueClient,
+    AckServer, AnsServer, Node, Peer, PipClient, PipServer, Publisher, PutClient, QueClient,
     ReqClient, ReqServer, Subscriber, wire_type_hash,
 };
 use std::sync::{Arc, mpsc};
@@ -102,11 +102,12 @@ impl Agent {
         &self,
         topic: &str,
         wire: Wire,
-        open: impl FnOnce(&Node, EndpointId, &str) -> peerbus::Result<H>,
+        open: impl FnOnce(&Node, Peer, &str) -> peerbus::Result<H>,
     ) -> Result<H> {
         let topic = normalize_topic(topic)?;
         let entry = self.resolve_exchange(&topic, wire)?;
-        open(&self.shared().node, entry.endpoint_id(), &topic).map_err(Into::into)
+        let peer = self.shared().dial(entry.endpoint_id());
+        open(&self.shared().node, peer, &topic).map_err(Into::into)
     }
 
     pub(crate) fn resolve_exchange(&self, topic: &str, wire: Wire) -> Result<TopicEntry> {

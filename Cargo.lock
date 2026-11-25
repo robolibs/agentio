@@ -45,6 +45,7 @@ dependencies = [
  "authbox",
  "blake3",
  "datapod",
+ "libc",
  "peerbus",
  "postcard",
  "pyo3",

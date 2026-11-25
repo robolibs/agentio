@@ -1,5 +1,5 @@
-use peerbus::{EndpointId, Node, SecretKey};
-use std::collections::{HashMap, HashSet};
+use peerbus::{EndpointAddr, EndpointId, Node, Peer, SecretKey};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::Duration;
@@ -12,6 +12,7 @@ use crate::error::{Error, Result};
 use crate::escape::ById;
 use crate::identity::did_key;
 use crate::naming::{NameTable, is_reserved, normalize_topic, qualify_participant_topic};
+use crate::rendezvous::{self, LocalAgent};
 
 use super::builder::AgentBuilder;
 use super::control::{
@@ -60,9 +61,63 @@ pub(crate) struct Shared {
     pub(crate) health: ControlPlaneHealth,
     pub(crate) lease_duration: Duration,
     pub(crate) control_timeout: Duration,
+    /// Dial addresses given explicitly, by seed or by caller.
+    pub(crate) addresses: Mutex<HashMap<EndpointId, EndpointAddr>>,
+    /// Key/value pairs this agent publishes about itself.
+    pub(crate) metadata: Mutex<BTreeMap<String, String>>,
+    /// This agent's host-local rendezvous record, rewritten when it changes.
+    pub(crate) local_record: Mutex<Option<LocalAgent>>,
 }
 
 impl Shared {
+    /// A dial target for `id` carrying every address known for it: explicit
+    /// addresses, the newest signed record it hosts, and its rendezvous record.
+    pub(crate) fn dial(&self, id: EndpointId) -> Peer {
+        let mut addrs = BTreeSet::new();
+        if let Some(known) = self.addresses.lock().unwrap().get(&id) {
+            addrs.extend(known.addrs.iter().cloned());
+        }
+        if let Some(signed) = self
+            .directory
+            .entries_of(&id)
+            .into_iter()
+            .max_by_key(TopicEntry::revision)
+            .and_then(|entry| entry.addr())
+        {
+            addrs.extend(signed.addrs);
+        }
+        if id != self.endpoint_id
+            && let Some(local) = rendezvous::find_local_endpoint(&id)
+            && let Ok(local) = local.endpoint_addr()
+        {
+            addrs.extend(local.addrs);
+        }
+        let addr = (!addrs.is_empty()).then(|| EndpointAddr::from_parts(id, addrs));
+        Peer {
+            endpoint_id: id,
+            addr,
+        }
+    }
+
+    /// Rewrite the rendezvous record when the node's address or the metadata changed.
+    pub(crate) fn refresh_rendezvous(&self) {
+        let mut slot = self.local_record.lock().unwrap();
+        let Some(record) = slot.as_mut() else {
+            return;
+        };
+        let Ok(addr) = rendezvous::encode_addr(&self.node.endpoint_addr()) else {
+            return;
+        };
+        let metadata = self.metadata.lock().unwrap().clone();
+        if record.addr == addr && record.metadata == metadata {
+            return;
+        }
+        record.addr = addr;
+        record.metadata = metadata;
+        if let Err(error) = rendezvous::publish(record) {
+            tracing::warn!(%error, "agentio rendezvous record not refreshed");
+        }
+    }
     pub(crate) fn revision(&self) -> u64 {
         self.next_revision.fetch_add(1, Ordering::Relaxed)
     }
@@ -189,10 +244,39 @@ impl Agent {
 
     /// Wait for iroh transport to discover local network addresses and endpoints.
     pub fn wait_for_direct_addresses(&self, timeout: Duration) -> Result<()> {
+        let result = self.shared().node.wait_for_direct_addresses(timeout);
+        self.shared().refresh_rendezvous();
+        result.map_err(Into::into)
+    }
+
+    /// Remember a dial address for a peer, so connections to it skip discovery.
+    pub fn add_peer_addr(&self, addr: peerbus::EndpointAddr) {
         self.shared()
-            .node
-            .wait_for_direct_addresses(timeout)
-            .map_err(Into::into)
+            .addresses
+            .lock()
+            .unwrap()
+            .insert(addr.id, addr);
+    }
+
+    /// Every address known for `peer`: explicit, signed in its records, or
+    /// read from its host-local rendezvous record.
+    pub fn peer_addr(&self, peer: &EndpointId) -> Option<peerbus::EndpointAddr> {
+        self.shared().dial(*peer).addr
+    }
+
+    /// The key/value pairs this agent publishes about itself.
+    pub fn metadata(&self) -> BTreeMap<String, String> {
+        self.shared().metadata.lock().unwrap().clone()
+    }
+
+    /// Set one metadata pair and republish the rendezvous record.
+    pub fn set_metadata(&self, key: impl Into<String>, value: impl Into<String>) {
+        self.shared()
+            .metadata
+            .lock()
+            .unwrap()
+            .insert(key.into(), value.into());
+        self.shared().refresh_rendezvous();
     }
 
     /// Access the local `Directory`.
@@ -289,8 +373,14 @@ impl Agent {
 
     /// Create an escape hatch handle to call peerbus directly on a specific peer ID without directory resolution.
     pub fn by_id(&self, peer: impl TryIntoBootstrapPeer) -> Result<ById<'_>> {
-        let peer_id = peer.try_into_bootstrap_peer()?;
-        Ok(ById::new(&self.shared().node, peer_id))
+        let (peer_id, addr) = peer.try_into_seed()?;
+        if let Some(addr) = addr {
+            self.add_peer_addr(addr);
+        }
+        Ok(ById::with_peer(
+            &self.shared().node,
+            self.shared().dial(peer_id),
+        ))
     }
 
     /// The host-local rendezvous record this agent wrote, if any.

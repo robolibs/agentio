@@ -33,6 +33,9 @@ thiserror = "2.0"
 tracing = "0.1"
 pyo3 = { version = "0.23", optional = true, features = ["abi3-py311", "extension-module"] }
 
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
 [dev-dependencies]
 agentio-example-messages = { path = "examples/rust/shared_types" }
 blake3 = { version = "1", default-features = false }

@@ -1,5 +1,5 @@
 use peerbus::{DatapodMsg, EndpointId, Node, NodeBuilder};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, Mutex};
@@ -13,6 +13,7 @@ use crate::directory::{ControlPlaneHealth, Directory, RESOLUTION_TOPIC, next_rev
 use crate::error::{Error, Result};
 use crate::identity::{IdentitySource, resolve_identity};
 use crate::naming::NameTable;
+use crate::rendezvous::LocalAgent;
 
 /// Builder for constructing an `Agent` instance.
 pub struct AgentBuilder {
@@ -30,6 +31,8 @@ pub struct AgentBuilder {
     pub(crate) lease_duration: Duration,
     pub(crate) control_timeout: Duration,
     pub(crate) local_config: Option<peerbus::LocalConfig>,
+    pub(crate) addresses: HashMap<EndpointId, peerbus::EndpointAddr>,
+    pub(crate) metadata: BTreeMap<String, String>,
     #[cfg(test)]
     force_resolution_collision: bool,
 }
@@ -52,6 +55,8 @@ impl AgentBuilder {
             lease_duration: crate::directory::DEFAULT_LEASE_DURATION,
             control_timeout: Duration::from_secs(6),
             local_config: None,
+            addresses: HashMap::new(),
+            metadata: BTreeMap::new(),
             #[cfg(test)]
             force_resolution_collision: false,
         }
@@ -109,20 +114,57 @@ impl AgentBuilder {
     }
 
     /// Add one or more bootstrap peers to the Agent membership configuration.
+    /// An `EndpointAddr` or [`crate::LocalAgent`] seed also contributes its
+    /// dial address, so the seed is reached without discovery.
     pub fn bootstrap<I, P>(mut self, peers: I) -> Self
     where
         I: IntoIterator<Item = P>,
         P: TryIntoBootstrapPeer,
     {
         for peer in peers {
-            match peer.try_into_bootstrap_peer() {
-                Ok(peer) if !self.bootstrap_peers.contains(&peer) => {
-                    self.bootstrap_peers.push(peer);
+            match peer.try_into_seed() {
+                Ok((peer, addr)) => {
+                    if let Some(addr) = addr {
+                        self.addresses.insert(peer, addr);
+                    }
+                    if !self.bootstrap_peers.contains(&peer) {
+                        self.bootstrap_peers.push(peer);
+                    }
                 }
-                Ok(_) => {}
                 Err(error) => self.configuration_errors.push(error.to_string()),
             }
         }
+        self
+    }
+
+    /// Bootstrap from the live agent on this host with builder name `name`,
+    /// found through its rendezvous record; `build` fails when none exists.
+    pub fn bootstrap_local(self, name: &str) -> Self {
+        match crate::rendezvous::find_local(name) {
+            Some(agent) => self.bootstrap([agent]),
+            None => self.missing_local(name),
+        }
+    }
+
+    /// Permit inbound connections from the live agent on this host named `name`.
+    pub fn allow_local(self, name: &str) -> Self {
+        match crate::rendezvous::find_local(name) {
+            Some(agent) => self.allow_peer(agent),
+            None => self.missing_local(name),
+        }
+    }
+
+    fn missing_local(mut self, name: &str) -> Self {
+        self.configuration_errors.push(format!(
+            "no live agent named '{name}' in {}",
+            crate::rendezvous::rendezvous_dir().display()
+        ));
+        self
+    }
+
+    /// Publish one key/value pair about this agent in its rendezvous record.
+    pub fn metadata(mut self, key: impl Into<String>, value: impl Into<String>) -> Self {
+        self.metadata.insert(key.into(), value.into());
         self
     }
 
@@ -222,22 +264,27 @@ impl AgentBuilder {
         }
 
         let node = builder.bind()?;
-        let rendezvous = if self.rendezvous {
-            match crate::rendezvous::publish(
+        let local_record = if self.rendezvous {
+            LocalAgent::new(
                 self.name.as_deref(),
                 self.participant.as_deref(),
                 &endpoint_id,
                 &node.endpoint_addr(),
-            ) {
-                Ok(path) => Some(path),
-                Err(error) => {
-                    tracing::warn!(%error, "agentio rendezvous record not written");
-                    None
-                }
-            }
+                self.metadata.clone(),
+            )
+            .ok()
         } else {
             None
         };
+        let rendezvous = match local_record.as_ref().map(crate::rendezvous::publish) {
+            Some(Ok(path)) => Some(path),
+            Some(Err(error)) => {
+                tracing::warn!(%error, "agentio rendezvous record not written");
+                None
+            }
+            None => None,
+        };
+        let local_record = rendezvous.as_ref().and(local_record);
         let directory = Directory::new();
         let name_table = NameTable::with_directory(directory.clone());
         let machine_name = self.name.clone().unwrap_or_else(|| "machine".to_string());
@@ -268,6 +315,9 @@ impl AgentBuilder {
             health: ControlPlaneHealth::default(),
             lease_duration: self.lease_duration,
             control_timeout: self.control_timeout,
+            addresses: Mutex::new(self.addresses),
+            metadata: Mutex::new(self.metadata),
+            local_record: Mutex::new(local_record),
         });
         let (resolver_shutdown_tx, resolver_shutdown_rx) = std::sync::mpsc::channel();
         let reply_limit = directory_reply_limit(self.local_config.as_ref());
