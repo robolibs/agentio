@@ -21,6 +21,8 @@ python = ["dep:pyo3", "peerbus/python"]
 async = ["dep:tokio"]
 # The `agentio` diagnostic binary (docs/decisions/006-diagnostic-cli.md).
 cli = []
+# The C ABI declared in include/agentio.h (`agentio::ffi`).
+ffi = []
 
 [profile.python]
 inherits = "dev"
@@ -104,3 +106,8 @@ required-features = ["cli"]
 name = "cli"
 path = "tests/cli.rs"
 required-features = ["cli"]
+
+[[test]]
+name = "ffi"
+path = "tests/ffi.rs"
+required-features = ["ffi"]

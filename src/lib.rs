@@ -18,6 +18,9 @@ pub mod directory;
 pub mod error;
 /// Direct endpoint-addressed escape hatches.
 pub mod escape;
+/// C ABI over `RawMsg` topics, behind the `ffi` feature.
+#[cfg(feature = "ffi")]
+pub mod ffi;
 /// Identity loading, persistence, and DID helpers.
 pub mod identity;
 /// Topic normalization and machine-name mappings.

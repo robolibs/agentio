@@ -83,6 +83,17 @@ make.recipe{
   end,
 }
 
+make.recipe{
+  name = "c-example",
+  desc = "build the ffi library and run the C example",
+  run = function()
+    sh.cargo("build", "--lib", "--features", "ffi")
+    sh.cc("-Wall", "-Wextra", "-Werror", "-Iinclude", "examples/c/pubsub.c",
+          "-Ltarget/debug", "-lagentio", "-o", "target/debug/c_pubsub")
+    sh.sh("-c", "LD_LIBRARY_PATH=target/debug target/debug/c_pubsub")
+  end,
+}
+
 make.recipe{ name = "test", desc = "run all tests",
              run = function() sh.cargo("test", "--all-targets", "--", "--test-threads=1") end }
 make.alias("t", "test")
