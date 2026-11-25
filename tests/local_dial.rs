@@ -108,3 +108,34 @@ fn signed_and_seed_addresses_reach_a_peer_without_discovery() {
     }
     assert_eq!(received, Some(9));
 }
+
+/// More co-located agents than peerbus's default producer cap all reach one seed's resolver.
+#[test]
+fn many_local_agents_share_one_seed() {
+    let hub = Agent::builder()
+        .identity(IdentitySource::Random)
+        .name(unique("crowded-hub"))
+        .allow_any_peer()
+        .build()
+        .unwrap();
+    let clients: Vec<_> = (0..6)
+        .map(|index| {
+            Agent::builder()
+                .identity(IdentitySource::Random)
+                .name(unique(&format!("crowd-{index}")))
+                .allow_any_peer()
+                .bootstrap([hub.endpoint_id()])
+                .build()
+                .unwrap()
+        })
+        .collect();
+    for client in &clients {
+        client.reconcile_now().unwrap();
+        assert!(
+            client
+                .peers()
+                .iter()
+                .any(|peer| peer.endpoint_id == hub.endpoint_id())
+        );
+    }
+}

@@ -64,9 +64,10 @@ impl AgentBuilder {
         }
     }
 
-    /// Shared-memory ring limits for every topic this agent hosts. Peerbus
-    /// pins them at segment creation; its default allows two request
-    /// producers per service, which a third local client exceeds.
+    /// Shared-memory ring limits for every topic this agent hosts; peerbus
+    /// pins them at segment creation. The producer cap is raised to at
+    /// least [`MIN_LOCAL_PRODUCERS`] so every co-located agent can reach
+    /// this agent's resolver.
     pub fn local_config(mut self, config: peerbus::LocalConfig) -> Self {
         self.local_config = Some(config);
         self
@@ -264,9 +265,8 @@ impl AgentBuilder {
             builder = builder.skip_shm();
         }
 
-        if let Some(config) = self.local_config.clone() {
-            builder = builder.local_config(config);
-        }
+        let local_config = local_limits(self.local_config.clone());
+        builder = builder.local_config(local_config.clone());
 
         if let Some(ref label) = self.name {
             builder = builder.label(label);
@@ -329,7 +329,7 @@ impl AgentBuilder {
             local_record: Mutex::new(local_record),
         });
         let (resolver_shutdown_tx, resolver_shutdown_rx) = std::sync::mpsc::channel();
-        let reply_limit = directory_reply_limit(self.local_config.as_ref());
+        let reply_limit = directory_reply_limit(Some(&local_config));
         let resolver_shared = shared.clone();
         let resolver_join = std::thread::Builder::new()
             .name(format!("agentio-resolver-{machine_name}"))
@@ -379,6 +379,18 @@ impl AgentBuilder {
         }
         Ok(agent)
     }
+}
+
+/// Fewest shared-memory request producers an agent's services accept:
+/// every co-located agent that uses this one as a seed is one producer on
+/// its resolver.
+pub const MIN_LOCAL_PRODUCERS: u32 = 32;
+
+/// The caller's shared-memory limits, with the producer cap raised to [`MIN_LOCAL_PRODUCERS`].
+fn local_limits(config: Option<peerbus::LocalConfig>) -> peerbus::LocalConfig {
+    let mut config = config.unwrap_or_default();
+    config.max_publishers = config.max_publishers.max(MIN_LOCAL_PRODUCERS);
+    config
 }
 
 /// A random per-start nonce, nonzero.
