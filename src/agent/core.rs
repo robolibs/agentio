@@ -329,8 +329,8 @@ impl Agent {
         named
     }
 
-    /// The live peer named `name`. When several share the name, the one
-    /// renewed last wins: a restarted agent replaces its crashed self.
+    /// The live peer named `name`; when several share the name, the one
+    /// whose presence was renewed last.
     pub fn peer_named(&self, name: &str) -> Option<PeerInfo> {
         self.peers_named(name).into_iter().next()
     }

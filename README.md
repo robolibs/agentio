@@ -32,6 +32,9 @@ snapshot instead of mixing two directory states.
 Every agent also hosts a signed **presence** record. `peers()` lists every live
 agent of the composition, including agents that host no topics, with their
 names and metadata; a crashed agent drops out when its lease runs out.
+`peer_named(name)` and `wait_for_peer(name, timeout)` find an agent by its
+builder name, and `by_name(name)` dials it directly like `by_id`. When several
+live agents share a name, the one renewed last wins.
 
 ## Minimal example
 
@@ -77,6 +80,10 @@ Discovery and authorization are separate:
   overriding `allow_any_peer`; `allow_peer` lifts it again.
 - `restrict_topic(topic, [...])`, or `HostOptions::allow_only([...])` when
   hosting, admits only the listed peers to one topic.
+- A `Trust` set shares trusted peers across the agents of one process: agents
+  join with `AgentBuilder::trust(&set)` or `set.join(&agent)`, and
+  `set.allow(peer)` / `set.revoke(peer)` apply to every live member and to
+  agents that join later.
 - `DirectoryMode::Replicated` reconciles every configured seed.
 - `DirectoryMode::FrontDoor(id)` uses one directory authority. The front-door
   ID is not automatically authorized for inbound transport.
@@ -133,6 +140,10 @@ Every exchange family has a plain method and a `_with` variant:
   return a `Follow` handle that reopens against the current owner whenever the
   owner changes, restarts with a new instance, withdraws or expires.
 
+A reader that falls behind its owner's ring skips the overwritten samples
+instead of failing: `Follow`, `PrefixSubscriber` and the bag `Recorder` keep
+their subscriptions and count the skipped samples in `dropped()`.
+
 ### Directory events and prefixes
 
 - `topics(prefix)` lists live records under a prefix on segment boundaries.
@@ -150,12 +161,33 @@ Every exchange family has a plain method and a `_with` variant:
   `serve_timeout` to hosted servers for callers that poll from their own loop.
 - `call`, `query` and `upload` resolve, send once and decode the reply.
 
+### Envelopes
+
+`agentio::envelope` carries values in `DatapodMsg` envelopes: the inner type
+hash travels with the wire bytes, so Rust, Python and C peers that share a
+canonical datapod name use one transport type. `pack` and `unpack` convert
+values, and every received envelope sample has `unpack::<T>()`, which checks
+the type. Envelope handles gain `send_packed`, `take_packed`/`recv_packed`,
+`call_packed`, `query_packed`, `serve_packed` and `answer_packed`, and the
+agent has one-shot `call_packed`/`query_packed` plus service threads
+`serve_packed`/`answer_packed`.
+
 ### Failover
 
 `HostOptions::standby()` hosts a handle while another live owner holds the
 topic. Once no live owner record remains in the local directory, the control
 loop claims the topic and announces it; `Follow` clients move to the standby.
 `Registered::is_active()` tells a standby from the live owner.
+
+## Configuration from the environment
+
+`AgentBuilder::from_env("ROBOT")`, or `.env("ROBOT")` over an existing
+builder, reads `ROBOT_NAME`, `ROBOT_IDENTITY`, `ROBOT_BOOTSTRAP`,
+`ROBOT_ALLOW`, `ROBOT_FRONT_DOOR`, `ROBOT_RELAY`, `ROBOT_SHM`,
+`ROBOT_LEASE_MS`, `ROBOT_METADATA` and the other variables listed on
+`AgentBuilder::env`. Unset variables keep the builder's settings, and a
+malformed one fails `build` with the variable's name. `env_with` takes the
+variables from any lookup function.
 
 ## Identities
 
