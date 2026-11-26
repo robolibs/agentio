@@ -7,7 +7,7 @@
 use datapod::{DataPod, DataPodDecode, DataPodValidate, LeWireHeader, WireMessage};
 use peerbus::{
     AckSample, AnsSample, AnsServer, DatapodMsg, NodeSample, PipSample, Publisher, PutSample,
-    QueClient, QueSample, ReqClient, ReqSample, ReqServer, ResSample, Subscriber,
+    QueClient, QueSample, ReqClient, ReqReplyToken, ReqSample, ReqServer, ResSample, Subscriber,
 };
 use std::time::{Duration, Instant};
 
@@ -189,6 +189,10 @@ pub trait ServePacked {
         &mut self,
         handler: impl FnMut(Req) -> Res,
     ) -> Result<usize>;
+
+    /// Pack `response` and answer the request whose token
+    /// `take_message` handed out.
+    fn respond_packed<Res: Message>(&mut self, token: ReqReplyToken, response: &Res) -> Result<()>;
 }
 
 impl ServePacked for ReqServer<DatapodMsg, DatapodMsg> {
@@ -203,6 +207,10 @@ impl ServePacked for ReqServer<DatapodMsg, DatapodMsg> {
             }
         }
         Ok(served)
+    }
+
+    fn respond_packed<Res: Message>(&mut self, token: ReqReplyToken, response: &Res) -> Result<()> {
+        Ok(self.respond_pending(token, &pack(response)?)?)
     }
 }
 

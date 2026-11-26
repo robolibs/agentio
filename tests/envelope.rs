@@ -108,6 +108,36 @@ fn registered_servers_serve_and_answer_packed_values() {
     assert_eq!(served, 1);
     assert_eq!(call.join().unwrap(), 6);
 
+    let mut caller = client
+        .req_client_with::<DatapodMsg, DatapodMsg>(
+            "/packed/count",
+            &ClientOptions::new().wait(Duration::from_secs(5)),
+        )
+        .unwrap();
+    let call = std::thread::spawn(move || {
+        let count: Count = caller.call_packed(&note(4, "later")).unwrap();
+        count.value
+    });
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let pending = loop {
+        if let Some(pending) = counter.take_message().unwrap() {
+            break pending;
+        }
+        assert!(Instant::now() < deadline, "deferred request never arrived");
+        std::thread::sleep(Duration::from_millis(5));
+    };
+    let (request, token) = pending.into_parts();
+    let request: Note = request.unpack().unwrap();
+    counter
+        .respond_packed(
+            token,
+            &Count {
+                value: request.value * 10,
+            },
+        )
+        .unwrap();
+    assert_eq!(call.join().unwrap(), 40);
+
     let mut querier = client
         .que_client_with::<DatapodMsg, DatapodMsg>(
             "/packed/list",

@@ -170,7 +170,8 @@ values, and every received envelope sample has `unpack::<T>()`, which checks
 the type. Envelope handles gain `send_packed`, `take_packed`/`recv_packed`,
 `call_packed`, `query_packed`, `serve_packed` and `answer_packed`, and the
 agent has one-shot `call_packed`/`query_packed` plus service threads
-`serve_packed`/`answer_packed`.
+`serve_packed`/`answer_packed`. A request taken with `take_message` and
+answered later gets its reply through `respond_packed(token, &value)`.
 
 ### Failover
 
