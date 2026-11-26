@@ -9,6 +9,7 @@ use super::control::{ControlWorker, control_channel, run_control_loop};
 use super::core::{Agent, AgentInner, Shared};
 use super::mode::{DirectoryMode, TryIntoBootstrapPeer};
 use super::resolver::{directory_reply_limit, run_resolution_loop};
+use super::trust::Trust;
 use crate::directory::{ControlPlaneHealth, Directory, RESOLUTION_TOPIC, next_revision_seed};
 use crate::error::{Error, Result};
 use crate::identity::{IdentitySource, resolve_identity};
@@ -34,6 +35,7 @@ pub struct AgentBuilder {
     pub(crate) local_config: Option<peerbus::LocalConfig>,
     pub(crate) addresses: HashMap<EndpointId, peerbus::EndpointAddr>,
     pub(crate) metadata: BTreeMap<String, String>,
+    pub(crate) trusts: Vec<Trust>,
     #[cfg(test)]
     force_resolution_collision: bool,
 }
@@ -59,6 +61,7 @@ impl AgentBuilder {
             local_config: None,
             addresses: HashMap::new(),
             metadata: BTreeMap::new(),
+            trusts: Vec::new(),
             #[cfg(test)]
             force_resolution_collision: false,
         }
@@ -196,6 +199,13 @@ impl AgentBuilder {
         self
     }
 
+    /// Join a [`Trust`] set: the agent allows its peers from the start and
+    /// follows later changes to it.
+    pub fn trust(mut self, trust: &Trust) -> Self {
+        self.trusts.push(trust.clone());
+        self
+    }
+
     /// Opt-out of the default inbound peer allowlist.
     pub fn allow_any_peer(mut self) -> Self {
         self.allow_any_peer = true;
@@ -249,11 +259,17 @@ impl AgentBuilder {
 
         let secret = resolve_identity(&self.identity_source)?;
         let endpoint_id = secret.public();
+        let mut allowed_peers = self.allowed_peers;
+        for peer in self.trusts.iter().flat_map(Trust::peers) {
+            if !allowed_peers.contains(&peer) {
+                allowed_peers.push(peer);
+            }
+        }
 
         let mut builder = configure_inbound_policy(
             Node::builder().secret_key(secret.clone()),
             endpoint_id,
-            &self.allowed_peers,
+            &allowed_peers,
             self.allow_any_peer,
         );
 
@@ -356,7 +372,7 @@ impl AgentBuilder {
         let inner = Arc::new(AgentInner {
             shared,
             participant: self.participant,
-            allowed_peers: Mutex::new(self.allowed_peers),
+            allowed_peers: Mutex::new(allowed_peers),
             allow_any_peer: self.allow_any_peer,
             no_relay: self.no_relay,
             skip_shm: self.skip_shm,
@@ -377,6 +393,9 @@ impl AgentBuilder {
         let agent = Agent { inner };
         if self.presence {
             agent.host_presence()?;
+        }
+        for trust in &self.trusts {
+            trust.join(&agent)?;
         }
         Ok(agent)
     }

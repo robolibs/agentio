@@ -20,6 +20,8 @@ pub mod registered;
 mod resolver;
 /// Closure-driven serving, service threads and one-shot calls.
 mod serve;
+/// Trusted peers shared by several agents of one process.
+mod trust;
 
 pub use builder::{AgentBuilder, MIN_LOCAL_PRODUCERS};
 pub use core::Agent;
@@ -31,3 +33,4 @@ pub use prefix::PrefixSubscriber;
 pub use registered::{HostedGuard, Registered};
 pub(crate) use serve::SERVICE_POLL;
 pub use serve::{ServeQueries, ServeRequests, ServeUploads, Service, decode};
+pub use trust::Trust;
