@@ -4,6 +4,8 @@ pub mod builder;
 mod control;
 /// Main Agent API and lifecycle.
 pub mod core;
+/// Builder configuration from environment variables.
+mod env;
 /// Typed hosted handles and resolved clients for every exchange family.
 mod exchange;
 /// Client handles that follow a topic's owner across changes.
