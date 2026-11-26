@@ -74,14 +74,6 @@ make.recipe{
   end,
 }
 
-make.recipe{
-  name = "cli",
-  desc = "run the agentio diagnostic binary with --args",
-  params = { { "--args", desc = "arguments passed through to the binary" } },
-  run = function(a)
-    sh.sh("-c", ("cargo run --features cli --bin agentio -- %s"):format(a.args or ""))
-  end,
-}
 
 make.recipe{
   name = "c-example",

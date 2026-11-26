@@ -25,8 +25,3 @@ matrix.
   are not a supported product binary.
 - Enabling crate publication was rejected because it changes release metadata
   and policy outside this plan.
-
-## Later decisions
-
-[006](006-diagnostic-cli.md) adds a feature-gated diagnostic binary under the
-product decision this record asked for; no release artifact is published.

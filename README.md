@@ -190,33 +190,11 @@ its addresses change. `local_agents()`, `find_local(name)` and
 | Feature | Adds |
 | --- | --- |
 | `async` | `agentio::aio`: `AgentBuilder::build_async`, `Agent::blocking`, and `Async<H>` wrappers that run calls on tokio's blocking pool |
-| `cli` | the `agentio` diagnostic binary |
 | `ffi` | the C ABI in [`include/agentio.h`](include/agentio.h) over `RawMsg` topics |
 | `python` | the `agentio` Python module (pyo3) |
 
 `agentio::bag` records typed topics (`Recorder`) into timestamped bag files
 and replays them through typed publishers (`Player`) at a chosen speed.
-
-### CLI
-
-`cargo build --features cli` builds `agentio`
-([decision 006](docs/decisions/006-diagnostic-cli.md)):
-
-```bash
-agentio did                         # the CLI's did:key; allow it on your seeds
-agentio agents                      # live agents on this host
-agentio peers --seed robot          # agents of the composition
-agentio topics /perception          # topics under a prefix
-agentio watch / --for 30            # directory changes
-agentio echo /status --count 5      # DatapodMsg or RawMsg samples
-agentio hz /camera/frame            # a topic's rate
-agentio call /svc --type-hash 0x10 --hex 0a0b
-agentio record / --out run.bag --for 60
-agentio play run.bag --speed 2 --allow-any
-agentio health
-```
-
-With no `--seed`, every live local agent is a seed.
 
 ## Commands
 
@@ -227,7 +205,6 @@ oslo prompt):
 make run
 make run --example 05_all_exchanges
 make run --example 07_client_all --args '<SERVER_DID_KEY>'
-make cli --args 'topics /'
 make c-example
 make integration
 make agent-test
@@ -263,8 +240,8 @@ actual received payload bytes and validate their content; they are not
 repeatable statistical benchmarks. `examples/c/pubsub.c` and
 `examples/python/watch_peers.py` show the C and Python bindings.
 
-`agentio` ships no release artifacts: CI builds, tests, lints, and documents
-the library and its feature-gated binary. Source releases remain a manual
+`agentio` is library-only. CI builds, tests, lints, and documents the library;
+it does not package an application binary. Source releases remain a manual
 maintainer operation.
 
 The audit target explicitly reports but does not block on
