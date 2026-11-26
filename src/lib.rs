@@ -14,6 +14,8 @@ pub mod aio;
 pub mod bag;
 /// Authenticated directory records, storage, health, and wire protocol.
 pub mod directory;
+/// Values carried in `DatapodMsg` envelopes.
+pub mod envelope;
 /// Error and result types.
 pub mod error;
 /// Direct endpoint-addressed escape hatches.
@@ -42,6 +44,10 @@ pub use directory::{
     Delivery, Directory, DirectoryEvent, DirectoryHealth, DirectoryWatch, ExchangeKind,
     PRESENCE_PREFIX, PeerInfo, RESOLUTION_TOPIC, RecordQos, ResolveRequest, ResolveResponse,
     TopicEntry, TopicRecordSpec, TopicWithdrawal, presence_topic,
+};
+pub use envelope::{
+    AnswerPacked, CallPacked, Message, QueryPacked, RecvPacked, SendPacked, ServePacked, Unpack,
+    pack, unpack,
 };
 pub use error::{Error, Result};
 pub use escape::ById;

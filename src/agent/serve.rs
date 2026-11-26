@@ -11,7 +11,7 @@ use super::exchange::Pod;
 use super::options::{ClientOptions, HostOptions};
 
 /// Longest a service thread waits for a request before checking for shutdown.
-const SERVICE_POLL: Duration = Duration::from_millis(20);
+pub(crate) const SERVICE_POLL: Duration = Duration::from_millis(20);
 
 /// Decode a full datapod value from a sample's header and payload.
 pub fn decode<T: Pod + datapod::DataPodDecode>(header: &T::Header, payload: &[u8]) -> Result<T> {
@@ -136,7 +136,7 @@ pub struct Service {
 }
 
 impl Service {
-    fn spawn<S: Send + 'static>(
+    pub(crate) fn spawn<S: Send + 'static>(
         topic: &str,
         mut server: S,
         mut step: impl FnMut(&mut S) -> Result<usize> + Send + 'static,

@@ -29,4 +29,5 @@ pub use mode::{DirectoryMode, TryIntoBootstrapPeer};
 pub use options::{ClientOptions, HostOptions};
 pub use prefix::PrefixSubscriber;
 pub use registered::{HostedGuard, Registered};
+pub(crate) use serve::SERVICE_POLL;
 pub use serve::{ServeQueries, ServeRequests, ServeUploads, Service, decode};
