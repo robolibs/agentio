@@ -31,6 +31,7 @@ pub struct PrefixSubscriber<T: Pod> {
     watch: DirectoryWatch,
     members: BTreeMap<String, Member<T>>,
     cursor: usize,
+    dropped: u64,
 }
 
 impl<T: Pod> PrefixSubscriber<T> {
@@ -45,6 +46,7 @@ impl<T: Pod> PrefixSubscriber<T> {
             watch,
             members: BTreeMap::new(),
             cursor: 0,
+            dropped: 0,
         };
         subscriber.refresh_remote();
         subscriber.refresh();
@@ -59,6 +61,11 @@ impl<T: Pod> PrefixSubscriber<T> {
     /// Topics currently merged, open or waiting to reopen.
     pub fn topics(&self) -> Vec<String> {
         self.members.keys().cloned().collect()
+    }
+
+    /// Samples members' owners overwrote before they were read.
+    pub fn dropped(&self) -> u64 {
+        self.dropped
     }
 
     /// Ask the directory seeds for their records now instead of at the next maintenance tick.
@@ -82,18 +89,18 @@ impl<T: Pod> PrefixSubscriber<T> {
             let Some(member) = self.members.get_mut(topic) else {
                 continue;
             };
-            let Some(subscriber) = member.subscriber.as_mut() else {
-                continue;
-            };
-            match subscriber.take() {
-                Ok(Some(sample)) => {
-                    self.cursor = (index + 1) % count;
-                    return Ok(Some((topic.clone(), sample)));
-                }
-                Ok(None) => {}
-                Err(error) => {
-                    tracing::debug!(%topic, %error, "prefix member dropped");
-                    member.subscriber = None;
+            while let Some(subscriber) = member.subscriber.as_mut() {
+                match subscriber.take() {
+                    Ok(Some(sample)) => {
+                        self.cursor = (index + 1) % count;
+                        return Ok(Some((topic.clone(), sample)));
+                    }
+                    Ok(None) => break,
+                    Err(peerbus::Error::Lagged { dropped }) => self.dropped += dropped,
+                    Err(error) => {
+                        tracing::debug!(%topic, %error, "prefix member dropped");
+                        member.subscriber = None;
+                    }
                 }
             }
         }

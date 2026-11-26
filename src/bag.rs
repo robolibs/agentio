@@ -173,6 +173,7 @@ impl Iterator for BagReader {
 /// One recorded subscription, drained into the bag on every poll.
 trait Source {
     fn drain(&mut self, writer: &mut BagWriter) -> Result<usize>;
+    fn dropped(&self) -> u64;
 }
 
 struct TopicSource<T: Pod> {
@@ -189,6 +190,10 @@ impl<T: Pod> Source for TopicSource<T> {
         }
         Ok(written)
     }
+
+    fn dropped(&self) -> u64 {
+        self.follow.dropped()
+    }
 }
 
 struct PrefixSource<T: Pod> {
@@ -203,6 +208,10 @@ impl<T: Pod> Source for PrefixSource<T> {
             written += 1;
         }
         Ok(written)
+    }
+
+    fn dropped(&self) -> u64 {
+        self.subscriber.dropped()
     }
 }
 
@@ -269,6 +278,11 @@ impl Recorder {
     /// Frames written so far.
     pub fn frames(&self) -> u64 {
         self.writer.frames()
+    }
+
+    /// Samples the recorded topics' owners overwrote before they were recorded.
+    pub fn dropped(&self) -> u64 {
+        self.sources.iter().map(|source| source.dropped()).sum()
     }
 
     /// Flush the bag and return the total frame count.

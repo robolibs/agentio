@@ -39,6 +39,7 @@ pub struct Follow<H> {
     next_query: Instant,
     next_open: Instant,
     opened: u64,
+    dropped: u64,
     last_error: Option<Error>,
 }
 
@@ -65,6 +66,7 @@ impl<H> Follow<H> {
             next_query: Instant::now(),
             next_open: Instant::now(),
             opened: 0,
+            dropped: 0,
             last_error: None,
         };
         if let Some(wait) = follow.options.wait {
@@ -88,6 +90,11 @@ impl<H> Follow<H> {
     /// How many times a handle has been opened, the first one included.
     pub fn opened(&self) -> u64 {
         self.opened
+    }
+
+    /// Samples the owner overwrote before this handle read them.
+    pub fn dropped(&self) -> u64 {
+        self.dropped
     }
 
     /// The most recent resolution or open failure, if any.
@@ -242,16 +249,21 @@ impl<H> Follow<H> {
 }
 
 impl<T: Pod> Follow<Subscriber<T>> {
-    /// The next queued sample from the current owner, if any.
+    /// The next queued sample from the current owner, if any. Samples
+    /// overwritten before they were read are skipped and counted in
+    /// [`Follow::dropped`].
     pub fn take(&mut self) -> Result<Option<NodeSample<T>>> {
-        let Some(subscriber) = self.handle() else {
-            return Ok(None);
-        };
-        match subscriber.take() {
-            Ok(sample) => Ok(sample),
-            Err(error) => {
-                self.invalidate();
-                Err(error.into())
+        loop {
+            let Some(subscriber) = self.handle() else {
+                return Ok(None);
+            };
+            match subscriber.take() {
+                Ok(sample) => return Ok(sample),
+                Err(peerbus::Error::Lagged { dropped }) => self.dropped += dropped,
+                Err(error) => {
+                    self.invalidate();
+                    return Err(error.into());
+                }
             }
         }
     }
@@ -266,6 +278,7 @@ impl<T: Pod> Follow<Subscriber<T>> {
                 Some(subscriber) => match subscriber.recv_timeout(slice) {
                     Ok(Some(sample)) => return Ok(Some(sample)),
                     Ok(None) => {}
+                    Err(peerbus::Error::Lagged { dropped }) => self.dropped += dropped,
                     Err(error) => {
                         self.invalidate();
                         return Err(error.into());
