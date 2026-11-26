@@ -113,3 +113,72 @@ fn no_presence_keeps_an_agent_unlisted() {
         .unwrap();
     assert!(agent.peers().is_empty());
 }
+
+#[datapod::datapod(name = "agentio.named_ping.v1")]
+struct NamedPing {
+    value: u64,
+}
+
+#[test]
+fn peers_are_found_and_dialled_by_name() {
+    let seed = Agent::builder()
+        .identity(IdentitySource::Random)
+        .name("names-seed")
+        .allow_any_peer()
+        .no_rendezvous()
+        .build()
+        .unwrap();
+    let machine = Agent::builder()
+        .identity(IdentitySource::Random)
+        .name("names/eve")
+        .allow_any_peer()
+        .no_rendezvous()
+        .bootstrap([seed.endpoint_addr()])
+        .build()
+        .unwrap();
+    let _ping = machine
+        .serve("/names/eve/ping", |ping: NamedPing| NamedPing {
+            value: ping.value + 1,
+        })
+        .unwrap();
+    let client = Agent::builder()
+        .identity(IdentitySource::Random)
+        .name("names-client")
+        .allow_any_peer()
+        .no_rendezvous()
+        .bootstrap([seed.endpoint_addr()])
+        .build()
+        .unwrap();
+
+    let eve = client
+        .wait_for_peer("names/eve", Duration::from_secs(10))
+        .unwrap();
+    assert_eq!(eve.endpoint_id, machine.endpoint_id());
+    assert_eq!(client.peers_named("names/eve").len(), 1);
+    assert_eq!(
+        client
+            .peer_named("names-client")
+            .map(|peer| peer.endpoint_id),
+        Some(client.endpoint_id())
+    );
+
+    let mut ping = client
+        .by_name("names/eve")
+        .unwrap()
+        .req_client::<NamedPing, NamedPing>("/names/eve/ping")
+        .unwrap();
+    assert_eq!(
+        ping.call(&NamedPing { value: 1 }).unwrap().header().value,
+        2
+    );
+
+    assert!(client.peer_named("names/nobody").is_none());
+    assert!(client.by_name("names/nobody").is_err());
+    let started = Instant::now();
+    assert!(
+        client
+            .wait_for_peer("names/nobody", Duration::from_millis(300))
+            .is_err()
+    );
+    assert!(started.elapsed() < Duration::from_secs(2));
+}

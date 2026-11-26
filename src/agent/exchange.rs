@@ -15,9 +15,9 @@ use super::options::{ClientOptions, HostOptions};
 use super::registered::Registered;
 
 /// Longest pause between resolution attempts while waiting for an owner.
-const RETRY_PAUSE: Duration = Duration::from_millis(200);
+pub(super) const RETRY_PAUSE: Duration = Duration::from_millis(200);
 /// Shortest pause between reconciliation requests while waiting for a topic.
-const RECONCILE_PAUSE: Duration = Duration::from_secs(1);
+pub(super) const RECONCILE_PAUSE: Duration = Duration::from_secs(1);
 
 /// A datapod message type peerbus can carry: shorthand for
 /// `DataPod + 'static` with a little-endian wire header.
@@ -271,11 +271,7 @@ impl Agent {
                 )));
             }
             if now >= next_reconcile {
-                let (reply, _) = mpsc::channel();
-                let _ = self
-                    .inner
-                    .control_tx
-                    .try_send(ControlCommand::Reconcile { reply });
+                self.request_reconcile();
                 next_reconcile = now + RECONCILE_PAUSE;
             }
             let _ = watch.recv_timeout(deadline.saturating_duration_since(now).min(RETRY_PAUSE));

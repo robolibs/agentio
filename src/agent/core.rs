@@ -2,7 +2,7 @@ use peerbus::{EndpointAddr, EndpointId, Node, Peer, SecretKey};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crate::directory::{
     ControlPlaneHealth, Directory, DirectoryHealth, DirectoryWatch, ExchangeKind, PRESENCE_PREFIX,
@@ -19,6 +19,7 @@ use super::control::{
     ControlCommand, ControlWorker, adopt_node_topics, queue_control_command, resolution_targets,
     withdraw_all,
 };
+use super::exchange::{RECONCILE_PAUSE, RETRY_PAUSE};
 use super::mode::{DirectoryMode, TryIntoBootstrapPeer};
 
 pub(crate) type HostedKey = (String, ExchangeKind);
@@ -315,6 +316,64 @@ impl Agent {
     /// arrive first. [`PeerInfo::from_entry`] reads each event's record.
     pub fn watch_peers(&self) -> Result<DirectoryWatch> {
         self.shared().directory.watch(PRESENCE_PREFIX, true)
+    }
+
+    /// Live peers whose machine name is `name`, newest presence lease first.
+    pub fn peers_named(&self, name: &str) -> Vec<PeerInfo> {
+        let mut named: Vec<PeerInfo> = self
+            .peers()
+            .into_iter()
+            .filter(|peer| peer.name.as_deref() == Some(name))
+            .collect();
+        named.sort_by_key(|peer| std::cmp::Reverse(peer.lease_expires_at_ms));
+        named
+    }
+
+    /// The live peer named `name`. When several share the name, the one
+    /// renewed last wins: a restarted agent replaces its crashed self.
+    pub fn peer_named(&self, name: &str) -> Option<PeerInfo> {
+        self.peers_named(name).into_iter().next()
+    }
+
+    /// Wait up to `timeout` for a peer named `name`, reconciling with the
+    /// seeds meanwhile.
+    pub fn wait_for_peer(&self, name: &str, timeout: Duration) -> Result<PeerInfo> {
+        let deadline = Instant::now() + timeout;
+        let watch = self.watch_peers()?;
+        let mut next_reconcile = Instant::now();
+        loop {
+            if let Some(peer) = self.peer_named(name) {
+                return Ok(peer);
+            }
+            let now = Instant::now();
+            if now >= deadline {
+                return Err(Error::ResolutionFailed(format!(
+                    "no live agent named '{name}' within {timeout:?}"
+                )));
+            }
+            if now >= next_reconcile {
+                self.request_reconcile();
+                next_reconcile = now + RECONCILE_PAUSE;
+            }
+            let _ = watch.recv_timeout(deadline.saturating_duration_since(now).min(RETRY_PAUSE));
+        }
+    }
+
+    /// A direct handle to the live peer named `name` (see [`Agent::by_id`]).
+    pub fn by_name(&self, name: &str) -> Result<ById<'_>> {
+        let peer = self.peer_named(name).ok_or_else(|| {
+            Error::ResolutionFailed(format!("no live agent named '{name}' in the directory"))
+        })?;
+        self.by_id(peer.endpoint_id)
+    }
+
+    /// Ask the control loop to reconcile with the seeds, without waiting.
+    pub(crate) fn request_reconcile(&self) {
+        let (reply, _) = mpsc::channel();
+        let _ = self
+            .inner
+            .control_tx
+            .try_send(ControlCommand::Reconcile { reply });
     }
 
     /// Host this agent's presence record.

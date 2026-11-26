@@ -1,13 +1,11 @@
 use peerbus::{NodeSample, Subscriber};
 use std::collections::BTreeMap;
-use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use crate::directory::{DirectoryEvent, DirectoryWatch, ExchangeKind, TopicEntry};
 use crate::error::Result;
 use crate::naming::{is_reserved, normalize_topic};
 
-use super::control::ControlCommand;
 use super::core::Agent;
 use super::exchange::{Pod, Wire};
 use super::options::ClientOptions;
@@ -70,12 +68,7 @@ impl<T: Pod> PrefixSubscriber<T> {
 
     /// Ask the directory seeds for their records now instead of at the next maintenance tick.
     pub fn refresh_remote(&self) {
-        let (reply, _) = mpsc::channel();
-        let _ = self
-            .agent
-            .inner
-            .control_tx
-            .try_send(ControlCommand::Reconcile { reply });
+        self.agent.request_reconcile();
     }
 
     /// The next queued sample of any member, with its topic, taking members in turn.
