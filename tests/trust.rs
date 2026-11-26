@@ -83,4 +83,5 @@ fn trust_reaches_every_member_and_late_joiners() {
     drop(machine);
     assert_eq!(trust.members(), 1);
     assert_eq!(trust.peers(), vec![outsider_id]);
+    assert!(format!("{trust:?}").ends_with("members: 1 }"));
 }

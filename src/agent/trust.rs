@@ -1,4 +1,5 @@
 use peerbus::EndpointId;
+use std::fmt;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 
 use crate::error::Result;
@@ -116,5 +117,20 @@ impl Trust {
         self.lock()
             .members
             .retain(|known| known.strong_count() > 0 && !known.ptr_eq(&member));
+    }
+}
+
+impl fmt::Debug for Trust {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let state = self.lock();
+        let live = state
+            .members
+            .iter()
+            .filter(|member| member.strong_count() > 0)
+            .count();
+        f.debug_struct("Trust")
+            .field("peers", &state.peers)
+            .field("members", &live)
+            .finish()
     }
 }
